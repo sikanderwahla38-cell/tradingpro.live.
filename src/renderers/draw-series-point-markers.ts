@@ -13,6 +13,10 @@ export function drawSeriesPointMarkers<TItem extends LinePoint, TStyle extends C
 	// so if styleGetter returns objects, then styleGetter should return the same object for equal styles
 	styleGetter: (renderingScope: BitmapCoordinatesRenderingScope, item: TItem) => TStyle
 ): void {
+	if (visibleRange.to - visibleRange.from <= 0) {
+		return;
+	}
+
 	const { horizontalPixelRatio, verticalPixelRatio, context } = renderingScope;
 	let prevStyle: TStyle | null = null;
 
@@ -25,11 +29,10 @@ export function drawSeriesPointMarkers<TItem extends LinePoint, TStyle extends C
 		if (point) {
 			const style = styleGetter(renderingScope, point);
 			if (style !== prevStyle) {
-				context.beginPath();
 				if (prevStyle !== null) {
 					context.fill();
 				}
-
+				context.beginPath();
 				context.fillStyle = style;
 				prevStyle = style;
 			}

@@ -6,19 +6,41 @@
  * chart colours as required.
  */
 import { defineCustomElement } from 'vue/dist/vue.esm-bundler';
-import { createChart, ColorType } from 'lightweight-charts';
+import {
+	createChart,
+	ColorType,
+	LineSeries,
+	AreaSeries,
+	BarSeries,
+	CandlestickSeries,
+	HistogramSeries,
+	BaselineSeries,
+} from 'lightweight-charts';
 import { themeColors } from '../../../theme-colors';
 
 let series;
 let chart;
 
-function getChartSeriesConstructorName(type) {
-	return `add${type.charAt(0).toUpperCase() + type.slice(1)}Series`;
+function getChartSeriesDefinition(type) {
+	switch (type) {
+		case 'line':
+			return LineSeries;
+		case 'area':
+			return AreaSeries;
+		case 'candlestick':
+			return CandlestickSeries;
+		case 'baseline':
+			return BaselineSeries;
+		case 'bar':
+			return BarSeries;
+		case 'histogram':
+			return HistogramSeries;
+	}
+	throw new Error(`${type} is an unsupported series type`);
 }
 
 const addSeriesAndData = (type, seriesOptions, data) => {
-	const seriesConstructor = getChartSeriesConstructorName(type);
-	series = chart[seriesConstructor](seriesOptions);
+	series = chart.addSeries(getChartSeriesDefinition(type), seriesOptions);
 	series.setData(data);
 };
 
@@ -63,7 +85,7 @@ const LWChart = {
 		addSeriesAndData(this.type, this.seriesOptions, this.data);
 
 		if (this.priceScaleOptions) {
-			chart.priceScale().applyOptions(this.priceScaleOptions);
+			chart.priceScale('right').applyOptions(this.priceScaleOptions);
 		}
 
 		if (this.timeScaleOptions) {
@@ -127,7 +149,7 @@ const LWChart = {
 			if (!chart) {
 				return;
 			}
-			chart.priceScale().applyOptions(newOptions);
+			chart.priceScale('right').applyOptions(newOptions);
 		},
 		timeScaleOptions(newOptions) {
 			if (!chart) {
@@ -233,6 +255,7 @@ const colorsTypeMap = {
 const checkPageTheme = () =>
 	document.documentElement.getAttribute('data-theme') === 'dark';
 
+window.__VUE_PROD_DEVTOOLS__ = false; // ¯\_(ツ)_/¯ required for a production build of the documentation site
 const VueExample = defineCustomElement({
 	components: {
 		LWChart,
@@ -259,11 +282,11 @@ const VueExample = defineCustomElement({
             :chart-options="chartOptions"
             :series-options="seriesOptions"
             ref="lwChart"
-          />  
+          />
         </div>
         <button type="button" @click="changeColors">Set Random Colors</button>
         <button type="button" @click="changeType">Change Chart Type</button>
-        <button type="button" @click="changeData">Change Data</button>  
+        <button type="button" @click="changeData">Change Data</button>
         `,
 	styles: [
 		`
@@ -289,11 +312,11 @@ const VueExample = defineCustomElement({
       button:focus-visible {
         outline: 4px auto -webkit-focus-ring-color;
       }
-        
+
       .chart-container {
         height: var(--lwchart-height, 300px);
       }
-    
+
       .lw-chart {
         height: 100%;
       }

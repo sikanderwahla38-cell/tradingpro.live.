@@ -63,7 +63,14 @@ One of possible solutions (and looks like the most simplest one) is to use appro
 // you could use this function to convert all your times to required time zone
 function timeToTz(originalTime, timeZone) {
     const zonedDate = new Date(new Date(originalTime * 1000).toLocaleString('en-US', { timeZone }));
-    return zonedDate.getTime() / 1000;
+    return Date.UTC(
+        zonedDate.getFullYear(),
+        zonedDate.getMonth(),
+        zonedDate.getDate(),
+        zonedDate.getHours(),
+        zonedDate.getMinutes(),
+        zonedDate.getSeconds()
+    ) / 1000;
 }
 ```
 
@@ -87,7 +94,14 @@ import { utcToZonedTime } from 'date-fns-tz';
 
 function timeToTz(originalTime, timeZone) {
     const zonedDate = utcToZonedTime(new Date(originalTime * 1000), timeZone);
-    return zonedDate.getTime() / 1000;
+    return Date.UTC(
+        zonedDate.getFullYear(),
+        zonedDate.getMonth(),
+        zonedDate.getDate(),
+        zonedDate.getHours(),
+        zonedDate.getMinutes(),
+        zonedDate.getSeconds()
+    ) / 1000;
 }
 ```
 
@@ -110,5 +124,5 @@ Keep in mind that time zones feature is not an issue for everybody so this is up
 
 ## Note about converting business days
 
-If you're using a business day for your time (either [object](/api/interfaces/BusinessDay.md) or [string](api/index.md#time) representation), for example because of DWM nature of your data,
+If you're using a business day for your time (either [object](/api/interfaces/BusinessDay.md) or [string](api/type-aliases/Time.md) representation), for example because of DWM nature of your data,
 most likely you **shouldn't** convert that time to a zoned one, because this time represents a day.

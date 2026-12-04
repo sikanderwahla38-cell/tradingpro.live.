@@ -2,26 +2,35 @@ import { assert, ensureDefined, ensureNotNull } from '../helpers/assertions';
 import { Delegate } from '../helpers/delegate';
 import { IDestroyable } from '../helpers/idestroyable';
 import { ISubscription } from '../helpers/isubscription';
-import { clone, DeepPartial } from '../helpers/strict-type-checks';
+import { clamp } from '../helpers/mathex';
+import { DeepPartial } from '../helpers/strict-type-checks';
 
 import { ChartOptionsBase, IChartModelBase, OverlayPriceScaleOptions, VisiblePriceScaleOptions } from './chart-model';
+import { Coordinate } from './coordinate';
 import { DefaultPriceScaleId, isDefaultPriceScale } from './default-price-scale';
 import { Grid } from './grid';
+import { hoveredSourceOnTopOrder } from './hovered-source-order';
+import { IPrimitiveHitTestSource } from './idata-source';
+import { IPanePrimitiveBase, PrimitiveHoveredItem } from './ipane-primitive';
 import { IPriceDataSource } from './iprice-data-source';
-import { PriceScale, PriceScaleOptions, PriceScaleState } from './price-scale';
+import { ISeries } from './iseries';
+import { PanePrimitiveWrapper } from './pane-primitive-wrapper';
+import { createPriceScaleOptions, PriceScale, PriceScaleState } from './price-scale';
+import { Series } from './series';
+import { SeriesType } from './series-options';
 import { sortSources } from './sort-sources';
 import { ITimeScale } from './time-scale';
 
-export const DEFAULT_STRETCH_FACTOR = 1000;
+function isSeries(source: IPriceDataSource): source is Series<SeriesType> {
+	return source instanceof Series;
+}
+
+export const DEFAULT_STRETCH_FACTOR = 1;
+export const MIN_PANE_HEIGHT = 30;
 
 export type PriceScalePosition = 'left' | 'right' | 'overlay';
 
-interface MinMaxOrderInfo {
-	minZOrder: number;
-	maxZOrder: number;
-}
-
-export class Pane implements IDestroyable {
+export class Pane implements IDestroyable, IPrimitiveHitTestSource {
 	private readonly _timeScale: ITimeScale;
 	private readonly _model: IChartModelBase;
 	private readonly _grid: Grid;
@@ -33,11 +42,21 @@ export class Pane implements IDestroyable {
 	private _width: number = 0;
 	private _stretchFactor: number = DEFAULT_STRETCH_FACTOR;
 	private _cachedOrderedSources: readonly IPriceDataSource[] | null = null;
+	private _cachedOrderedSourcesForRendering: {
+		base: readonly IPriceDataSource[];
+		hovered: IPrimitiveHitTestSource | undefined;
+		enabled: boolean;
+		result: readonly IPriceDataSource[];
+	} | null = null;
+	private _preserveEmptyPane: boolean = false;
+	private _visible: boolean = true;
 
 	private _destroyed: Delegate = new Delegate();
 
 	private _leftPriceScale: PriceScale;
 	private _rightPriceScale: PriceScale;
+
+	private _primitives: PanePrimitiveWrapper[] = [];
 
 	public constructor(timeScale: ITimeScale, model: IChartModelBase) {
 		this._timeScale = timeScale;
@@ -59,9 +78,11 @@ export class Pane implements IDestroyable {
 		if (options.leftPriceScale) {
 			this._leftPriceScale.applyOptions(options.leftPriceScale);
 		}
+
 		if (options.rightPriceScale) {
 			this._rightPriceScale.applyOptions(options.rightPriceScale);
 		}
+
 		if (options.localization) {
 			this._leftPriceScale.updateFormatter();
 			this._rightPriceScale.updateFormatter();
@@ -80,9 +101,11 @@ export class Pane implements IDestroyable {
 
 	public priceScaleById(id: string): PriceScale | null {
 		switch (id) {
+			// eslint-disable-next-line @typescript-eslint/no-unsafe-enum-comparison
 			case DefaultPriceScaleId.Left: {
 				return this._leftPriceScale;
 			}
+			// eslint-disable-next-line @typescript-eslint/no-unsafe-enum-comparison
 			case DefaultPriceScaleId.Right: {
 				return this._rightPriceScale;
 			}
@@ -103,6 +126,13 @@ export class Pane implements IDestroyable {
 			if (source.destroy) {
 				source.destroy();
 			}
+		});
+		this._primitives = this._primitives.filter((primitive: PanePrimitiveWrapper) => {
+			const p = primitive.primitive();
+			if (p.detached) {
+				p.detached();
+			}
+			return false;
 		});
 		this._destroyed.fire();
 	}
@@ -151,6 +181,26 @@ export class Pane implements IDestroyable {
 		this.updateAllSources();
 	}
 
+	public setPreserveEmptyPane(preserve: boolean): void {
+		this._preserveEmptyPane = preserve;
+	}
+
+	public preserveEmptyPane(): boolean {
+		return this._preserveEmptyPane;
+	}
+
+	public setVisible(visible: boolean): void {
+		this._visible = visible;
+	}
+
+	public visible(): boolean {
+		return this._visible;
+	}
+
+	public series(): readonly Series<SeriesType>[] {
+		return this._dataSources.filter(isSeries);
+	}
+
 	public dataSources(): readonly IPriceDataSource[] {
 		return this._dataSources;
 	}
@@ -163,16 +213,22 @@ export class Pane implements IDestroyable {
 		return this._leftPriceScale !== priceScale && this._rightPriceScale !== priceScale;
 	}
 
-	public addDataSource(source: IPriceDataSource, targetScaleId: string, zOrder?: number): void {
-		const targetZOrder = (zOrder !== undefined) ? zOrder : this._getZOrderMinMax().maxZOrder + 1;
-		this._insertDataSource(source, targetScaleId, targetZOrder);
+	public addDataSource(source: IPriceDataSource, targetScaleId: string, keepSourcesOrder?: boolean): void {
+		this._insertDataSource(
+			source,
+			targetScaleId,
+			keepSourcesOrder ? source.zorder() : this._dataSources.length
+		);
 	}
 
-	public removeDataSource(source: IPriceDataSource): void {
+	public removeDataSource(source: IPriceDataSource, keepSourceOrder?: boolean): void {
 		const index = this._dataSources.indexOf(source);
 		assert(index !== -1, 'removeDataSource: invalid data source');
 
 		this._dataSources.splice(index, 1);
+		if (!keepSourceOrder) {
+			this._dataSources.forEach((ds: IPriceDataSource, i: number) => ds.setZorder(i));
+		}
 
 		const priceScaleId = ensureNotNull(source.priceScale()).id();
 		if (this._overlaySourcesByScaleId.has(priceScaleId)) {
@@ -191,14 +247,10 @@ export class Pane implements IDestroyable {
 		// and it does not have source in their list
 		if (priceScale && priceScale.dataSources().indexOf(source) >= 0) {
 			priceScale.removeDataSource(source);
-		}
-
-		if (priceScale !== null) {
-			priceScale.invalidateSourcesCache();
 			this.recalculatePriceScale(priceScale);
 		}
 
-		this._cachedOrderedSources = null;
+		this._invalidateSourceCaches();
 	}
 
 	public priceScalePosition(priceScale: PriceScale): PriceScalePosition {
@@ -255,32 +307,36 @@ export class Pane implements IDestroyable {
 	}
 
 	public defaultPriceScale(): PriceScale {
+		const [primaryPriceScale, secondaryPriceScale] = this._defaultPriceScalePair();
 		let priceScale: PriceScale | null = null;
 
-		if (this._model.options().rightPriceScale.visible && this._rightPriceScale.dataSources().length !== 0) {
-			priceScale = this._rightPriceScale;
-		} else if (this._model.options().leftPriceScale.visible && this._leftPriceScale.dataSources().length !== 0) {
-			priceScale = this._leftPriceScale;
+		if (primaryPriceScale.options().visible && primaryPriceScale.dataSources().length !== 0) {
+			priceScale = primaryPriceScale;
+		} else if (secondaryPriceScale.options().visible && secondaryPriceScale.dataSources().length !== 0) {
+			priceScale = secondaryPriceScale;
 		} else if (this._dataSources.length !== 0) {
 			priceScale = this._dataSources[0].priceScale();
 		}
 
 		if (priceScale === null) {
-			priceScale = this._rightPriceScale;
+			priceScale = this.defaultVisiblePriceScale() ?? primaryPriceScale;
 		}
 
 		return priceScale;
 	}
 
 	public defaultVisiblePriceScale(): PriceScale | null {
-		let priceScale: PriceScale | null = null;
+		const [primaryPriceScale, secondaryPriceScale] = this._defaultPriceScalePair();
 
-		if (this._model.options().rightPriceScale.visible) {
-			priceScale = this._rightPriceScale;
-		} else if (this._model.options().leftPriceScale.visible) {
-			priceScale = this._leftPriceScale;
+		if (primaryPriceScale.options().visible) {
+			return primaryPriceScale;
 		}
-		return priceScale;
+
+		if (secondaryPriceScale.options().visible) {
+			return secondaryPriceScale;
+		}
+
+		return null;
 	}
 
 	public recalculatePriceScale(priceScale: PriceScale | null): void {
@@ -327,12 +383,83 @@ export class Pane implements IDestroyable {
 		return this._cachedOrderedSources;
 	}
 
+	public orderedSourcesForRendering(): readonly IPriceDataSource[] {
+		const base = this.orderedSources();
+		const hovered = this._model.hoveredSource()?.source;
+		const enabled = this._model.options().hoveredSeriesOnTop;
+		const cached = this._cachedOrderedSourcesForRendering;
+
+		if (cached !== null && cached.base === base && cached.hovered === hovered && cached.enabled === enabled) {
+			return cached.result;
+		}
+
+		const result = hoveredSourceOnTopOrder(base, hovered, enabled);
+		this._cachedOrderedSourcesForRendering = {
+			base,
+			hovered,
+			enabled,
+			result,
+		};
+
+		return result;
+	}
+
+	public setSeriesOrder(series: Series<SeriesType>, order: number): void {
+		order = clamp(order, 0, this._dataSources.length - 1);
+
+		const index = this._dataSources.indexOf(series);
+		assert(index !== -1, 'setSeriesOrder: invalid data source');
+
+		this._dataSources.splice(index, 1);
+		this._dataSources.splice(order, 0, series);
+
+		this._dataSources.forEach((ps: IPriceDataSource, i: number) => ps.setZorder(i));
+
+		this._invalidateSourceCaches();
+
+		for (const ps of [this._leftPriceScale, this._rightPriceScale]) {
+			ps.invalidateSourcesCache();
+			ps.updateFormatter();
+		}
+
+		this._model.lightUpdate();
+	}
+
+	public orderedSeries(): readonly ISeries<SeriesType>[] {
+		return this.orderedSources().filter(isSeries);
+	}
+
 	public onDestroyed(): ISubscription {
 		return this._destroyed;
 	}
 
 	public grid(): Grid {
 		return this._grid;
+	}
+
+	public attachPrimitive(primitive: IPanePrimitiveBase): void {
+		this._primitives.push(new PanePrimitiveWrapper(primitive));
+	}
+
+	public detachPrimitive(source: IPanePrimitiveBase): void {
+		this._primitives = this._primitives.filter((wrapper: PanePrimitiveWrapper) => wrapper.primitive() !== source);
+		if (source.detached) {
+			source.detached();
+		}
+		this._model.lightUpdate();
+	}
+
+	public primitives(): PanePrimitiveWrapper[] {
+		return this._primitives;
+	}
+
+	public primitiveHitTest(x: Coordinate, y: Coordinate): PrimitiveHoveredItem[] {
+		return this._primitives
+			.map((primitive: PanePrimitiveWrapper) => primitive.hitTest(x, y))
+			.filter(
+				(result: PrimitiveHoveredItem | null): result is PrimitiveHoveredItem =>
+					result !== null
+			);
 	}
 
 	private _recalculatePriceScaleImpl(priceScale: PriceScale): void {
@@ -349,53 +476,39 @@ export class Pane implements IDestroyable {
 		priceScale.updateAllViews();
 	}
 
-	private _getZOrderMinMax(): MinMaxOrderInfo {
-		const sources = this.orderedSources();
-		if (sources.length === 0) {
-			return { minZOrder: 0, maxZOrder: 0 };
-		}
-
-		let minZOrder = 0;
-		let maxZOrder = 0;
-		for (let j = 0; j < sources.length; j++) {
-			const ds = sources[j];
-			const zOrder = ds.zorder();
-			if (zOrder !== null) {
-				if (zOrder < minZOrder) {
-					minZOrder = zOrder;
-				}
-
-				if (zOrder > maxZOrder) {
-					maxZOrder = zOrder;
-				}
-			}
-		}
-
-		return { minZOrder: minZOrder, maxZOrder: maxZOrder };
-	}
-
-	private _insertDataSource(source: IPriceDataSource, priceScaleId: string, zOrder: number): void {
+	private _insertDataSource(source: IPriceDataSource, priceScaleId: string, order: number): void {
 		let priceScale = this.priceScaleById(priceScaleId);
 
 		if (priceScale === null) {
 			priceScale = this._createPriceScale(priceScaleId, this._model.options().overlayPriceScales);
 		}
 
-		this._dataSources.push(source);
+		this._dataSources.splice(order, 0, source);
 		if (!isDefaultPriceScale(priceScaleId)) {
 			const overlaySources = this._overlaySourcesByScaleId.get(priceScaleId) || [];
 			overlaySources.push(source);
 			this._overlaySourcesByScaleId.set(priceScaleId, overlaySources);
 		}
 
+		source.setZorder(order);
+
 		priceScale.addDataSource(source);
 		source.setPriceScale(priceScale);
 
-		source.setZorder(zOrder);
-
 		this.recalculatePriceScale(priceScale);
 
+		this._invalidateSourceCaches();
+	}
+
+	private _invalidateSourceCaches(): void {
 		this._cachedOrderedSources = null;
+		this._cachedOrderedSourcesForRendering = null;
+	}
+
+	private _defaultPriceScalePair(): [PriceScale, PriceScale] {
+		return this._model.options().defaultVisiblePriceScaleId === DefaultPriceScaleId.Left
+			? [this._leftPriceScale, this._rightPriceScale]
+			: [this._rightPriceScale, this._leftPriceScale];
 	}
 
 	private _onPriceScaleModeChanged(priceScale: PriceScale, oldMode: PriceScaleState, newMode: PriceScaleState): void {
@@ -408,12 +521,12 @@ export class Pane implements IDestroyable {
 	}
 
 	private _createPriceScale(id: string, options: OverlayPriceScaleOptions | VisiblePriceScaleOptions): PriceScale {
-		const actualOptions: PriceScaleOptions = { visible: true, autoScale: true, ...clone(options) };
 		const priceScale = new PriceScale(
 			id,
-			actualOptions,
-			this._model.options().layout,
-			this._model.options().localization
+			createPriceScaleOptions(options),
+			this._model.options()['layout'],
+			this._model.options().localization,
+			this._model.colorParser()
 		);
 		priceScale.setHeight(this.height());
 		return priceScale;

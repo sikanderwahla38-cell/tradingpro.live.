@@ -96,6 +96,7 @@ function seriesUpdateInfo<TSeriesType extends SeriesType, HorzScaleItem>(seriesR
 	const prevFirstAndLastTime = seriesRowsFirstAndLastTime(prevSeriesRows, bh);
 	if (firstAndLastTime !== undefined && prevFirstAndLastTime !== undefined) {
 		return {
+			historicalUpdate: false,
 			lastBarUpdatedOrNewBarsAddedToTheRight:
 				firstAndLastTime.lastTime >= prevFirstAndLastTime.lastTime &&
 				firstAndLastTime.firstTime >= prevFirstAndLastTime.firstTime,
@@ -242,7 +243,13 @@ export class DataLayer<HorzScaleItem> {
 		return this.setSeriesData(series, []);
 	}
 
-	public updateSeriesData<TSeriesType extends SeriesType>(series: Series<TSeriesType>, data: SeriesDataItemTypeMap<HorzScaleItem>[TSeriesType]): DataUpdateResponse {
+	// eslint-disable-next-line complexity
+	public updateSeriesData<TSeriesType extends SeriesType>(series: Series<TSeriesType>, data: SeriesDataItemTypeMap<HorzScaleItem>[TSeriesType], historicalUpdate: boolean): DataUpdateResponse {
+		// check if conflation is enabled and this is a historical update
+		if (historicalUpdate && series.isConflationEnabled()) {
+			throw new Error('Historical updates are not supported when conflation is enabled. Conflation requires data to be processed in order.');
+		}
+
 		const extendedData = data as SeriesDataItemWithOriginalTime<TSeriesType, HorzScaleItem>;
 		saveOriginalTime(extendedData);
 		// convertStringToBusinessDay(data);
@@ -252,11 +259,16 @@ export class DataLayer<HorzScaleItem> {
 		const time = timeConverter(data.time);
 
 		const lastSeriesTime = this._seriesLastTimePoint.get(series);
-		if (lastSeriesTime !== undefined && this._horzScaleBehavior.key(time) < this._horzScaleBehavior.key(lastSeriesTime)) {
+		if (!historicalUpdate && lastSeriesTime !== undefined && this._horzScaleBehavior.key(time) < this._horzScaleBehavior.key(lastSeriesTime)) {
+			// eslint-disable-next-line @typescript-eslint/no-base-to-string
 			throw new Error(`Cannot update oldest data, last time=${lastSeriesTime}, new time=${time}`);
 		}
 
 		let pointDataAtTime = this._pointDataByTimePoint.get(this._horzScaleBehavior.key(time));
+
+		if (historicalUpdate && pointDataAtTime === undefined) {
+			throw new Error('Cannot update non-existing data point when historicalUpdate is true');
+		}
 
 		// if no point data found for the new data item
 		// that means that we need to update scale
@@ -273,11 +285,27 @@ export class DataLayer<HorzScaleItem> {
 		const customWhitespaceChecker = series.customSeriesWhitespaceCheck<HorzScaleItem>();
 		const plotRow = createPlotRow(time, pointDataAtTime.index, data, extendedData.originalTime, dataToPlotRow, customWhitespaceChecker);
 
+		// For efficient conflation updates, check if this is just updating the last bar
+		const isLastBarUpdate = !historicalUpdate &&
+			!affectsTimeScale &&
+			lastSeriesTime !== undefined &&
+			this._horzScaleBehavior.key(time) === this._horzScaleBehavior.key(lastSeriesTime);
+
 		pointDataAtTime.mapping.set(series, plotRow);
 
-		this._updateLastSeriesRow(series, plotRow);
+		if (historicalUpdate) {
+			this._updateHistoricalSeriesRow(series, plotRow, pointDataAtTime.index);
+		} else if (isLastBarUpdate && series.isConflationEnabled() && isSeriesPlotRow(plotRow)) {
+			series.updateLastConflatedChunk(plotRow as SeriesPlotRow<TSeriesType>);
+			this._updateLastSeriesRow(series, plotRow);
+		} else {
+			this._updateLastSeriesRow(series, plotRow);
+		}
 
-		const info: SeriesUpdateInfo = { lastBarUpdatedOrNewBarsAddedToTheRight: isSeriesPlotRow(plotRow) };
+		const info: SeriesUpdateInfo = {
+			lastBarUpdatedOrNewBarsAddedToTheRight: isSeriesPlotRow(plotRow),
+			historicalUpdate,
+		};
 
 		// if point already exist on the time scale - we don't need to make a full update and just make an incremental one
 		if (!affectsTimeScale) {
@@ -307,6 +335,53 @@ export class DataLayer<HorzScaleItem> {
 		return this._getUpdateResponse(series, insertIndex, info);
 	}
 
+	public popSeriesData<TSeriesType extends SeriesType>(series: Series<TSeriesType>, count: number): [SeriesPlotRow<SeriesType>[], DataUpdateResponse] {
+		const seriesData = this._seriesRowsBySeries.get(series);
+		if (seriesData === undefined || count <= 0) {
+			return [[], this._emptyUpdateResponse()];
+		}
+
+		count = Math.min(count, seriesData.length);
+		const poppedData: SeriesPlotRow<SeriesType>[] = seriesData.splice(-count).reverse();
+
+		if (seriesData.length === 0) {
+			this._seriesLastTimePoint.delete(series);
+		} else {
+			this._seriesLastTimePoint.set(series, seriesData[seriesData.length - 1].time);
+		}
+
+		for (const data of poppedData) {
+			const pointData = this._pointDataByTimePoint.get(this._horzScaleBehavior.key(data.time));
+
+			if (!pointData) {
+				continue;
+			}
+
+			pointData.mapping.delete(series);
+
+			if (pointData.mapping.size !== 0) {
+				continue;
+			}
+
+			// No remaining data at this timepoint therefore we need to remove the internal
+			// timescale point and update the indices.
+			this._pointDataByTimePoint.delete(this._horzScaleBehavior.key(pointData.timePoint));
+
+			(this._sortedTimePoints as InternalTimeScalePoint[]).splice(pointData.index, 1);
+
+			for (let index = pointData.index; index < this._sortedTimePoints.length; ++index) {
+				assignIndexToPointData(this._sortedTimePoints[index].pointData, index);
+			}
+		}
+
+		const info: SeriesUpdateInfo = {
+			historicalUpdate: false,
+			lastBarUpdatedOrNewBarsAddedToTheRight: false,
+		};
+
+		return [poppedData, this._getUpdateResponse(series, this._sortedTimePoints.length - 1, info)];
+	}
+
 	private _updateLastSeriesRow(series: Series<SeriesType>, plotRow: SeriesPlotRow<SeriesType> | WhitespacePlotRow): void {
 		let seriesData = this._seriesRowsBySeries.get(series);
 		if (seriesData === undefined) {
@@ -329,6 +404,39 @@ export class DataLayer<HorzScaleItem> {
 		}
 
 		this._seriesLastTimePoint.set(series, plotRow.time);
+	}
+
+	private _updateHistoricalSeriesRow(series: Series<SeriesType>, plotRow: SeriesPlotRow<SeriesType> | WhitespacePlotRow, pointDataIndex: number): void {
+		let seriesData = this._seriesRowsBySeries.get(series);
+		if (seriesData === undefined) {
+			seriesData = [];
+			this._seriesRowsBySeries.set(series, seriesData);
+		}
+		// binary search for the first row at or after the point index
+		const index = lowerBound(seriesData, pointDataIndex, (row: SeriesPlotRow<SeriesType>, currentIndex: number): boolean =>
+			row.index < currentIndex
+		);
+		// the series has no row at this time point when it holds a whitespace item there,
+		// or when the time point exists only because another series has a bar at it
+		const rowExists = index < seriesData.length && seriesData[index].index === pointDataIndex;
+
+		// the last time counts whitespace (as in setData and the last-row path), so it only moves
+		// forward here: a bar inserted before trailing whitespace must not move it back
+		const lastTime = this._seriesLastTimePoint.get(series);
+		if (lastTime === undefined || this._horzScaleBehavior.key(plotRow.time) > this._horzScaleBehavior.key(lastTime)) {
+			this._seriesLastTimePoint.set(series, plotRow.time);
+		}
+
+		if (isSeriesPlotRow(plotRow)) {
+			if (rowExists) {
+				seriesData[index] = plotRow;
+			} else {
+				// insert instead of overwriting the next row
+				seriesData.splice(index, 0, plotRow);
+			}
+		} else if (rowExists) {
+			seriesData.splice(index, 1);
+		}
 	}
 
 	private _setRowsToSeries(series: Series<SeriesType>, seriesRows: (SeriesPlotRow<SeriesType> | WhitespacePlotRow)[]): void {
@@ -383,7 +491,9 @@ export class DataLayer<HorzScaleItem> {
 		}
 
 		if (firstChangedPointIndex === -1) {
-			// if no time scale changed, then do nothing
+			// Times and length are unchanged, but the point objects may be new
+			// (the single-series setData path rebuilds the map from scratch).
+			this._sortedTimePoints = newTimePoints;
 			return -1;
 		}
 
@@ -419,12 +529,7 @@ export class DataLayer<HorzScaleItem> {
 	}
 
 	private _getUpdateResponse(updatedSeries: Series<SeriesType>, firstChangedPointIndex: number, info?: SeriesUpdateInfo): DataUpdateResponse {
-		const dataUpdateResponse: DataUpdateResponse = {
-			series: new Map(),
-			timeScale: {
-				baseIndex: this._getBaseIndex(),
-			},
-		};
+		const dataUpdateResponse: DataUpdateResponse = this._emptyUpdateResponse();
 
 		if (firstChangedPointIndex !== -1) {
 			// TODO: it's possible to make perf improvements by checking what series has data after firstChangedPointIndex
@@ -455,6 +560,15 @@ export class DataLayer<HorzScaleItem> {
 		}
 
 		return dataUpdateResponse;
+	}
+
+	private _emptyUpdateResponse(): DataUpdateResponse {
+		return {
+			series: new Map(),
+			timeScale: {
+				baseIndex: this._getBaseIndex(),
+			},
+		};
 	}
 }
 

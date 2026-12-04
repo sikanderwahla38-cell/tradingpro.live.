@@ -1,26 +1,26 @@
 /// <reference types="node" />
-
-import * as fs from 'fs';
-import * as path from 'path';
-
 import { expect } from 'chai';
-import { describe, it } from 'mocha';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import puppeteer, {
 	Browser,
 	HTTPResponse,
 	launch as launchPuppeteer,
 } from 'puppeteer';
 
-import { TestCase } from '../helpers/get-test-cases';
-import {
-	Interaction,
-	performInteractions,
-} from '../helpers/perform-interactions';
+import { Interaction, runInteractionsOnPage } from '../helpers/perform-interactions';
+import { retryTest } from '../helpers/retry-tests';
 
-import { getTestCases } from './helpers/get-interaction-test-cases';
+import { generatePluginPageContent } from '../graphics/generate-plugin-test-cases';
+import { getTestCases, InteractionTestCase } from './helpers/get-interaction-test-cases';
 
-const dummyContent = fs.readFileSync(
-	path.join(__dirname, 'helpers', 'test-page-dummy.html'),
+const currentFilePath = fileURLToPath(import.meta.url);
+const currentDirectory = dirname(currentFilePath);
+
+const dummyContent = readFileSync(
+	join(currentDirectory, 'helpers', 'test-page-dummy.html'),
 	{ encoding: 'utf-8' }
 );
 
@@ -41,14 +41,12 @@ interface InternalWindow {
 	initialInteractionsToPerform: () => Interaction[];
 	finalInteractionsToPerform: () => Interaction[];
 	finishedSetup: Promise<() => void>;
+	testCaseReady: Promise<void>;
 	afterInitialInteractions?: () => void;
 	afterFinalInteractions: () => void;
 }
 
-describe('Interactions tests', function(): void {
-	// this tests are unstable sometimes.
-	this.retries(5);
-
+void describe('Interactions tests', () => {
 	const puppeteerOptions: Parameters<typeof launchPuppeteer>[0] = {};
 	if (process.env.NO_SANDBOX) {
 		puppeteerOptions.args = ['--no-sandbox', '--disable-setuid-sandbox'];
@@ -70,88 +68,62 @@ describe('Interactions tests', function(): void {
 
 	let testCaseCount = 0;
 
-	const runTestCase = (testCase: TestCase) => {
+	const runTestCase = (testCase: InteractionTestCase, groupName: string) => {
 		testCaseCount += 1;
-		it(testCase.name, async () => {
-			const pageContent = generatePageContent(
-				testStandalonePath,
-				testCase.caseContent
-			);
-
-			const page = await browser.newPage();
-			await page.setViewport({ width: 600, height: 600 });
-
-			const errors: string[] = [];
-			page.on('pageerror', (error: Error) => {
-				errors.push(error.message);
-			});
-
-			page.on('response', (response: HTTPResponse) => {
-				if (!response.ok()) {
-					errors.push(
-						`Network error: ${response.url()} status=${response.status()}`
+		void it(testCase.name, { timeout: 15000 }, async () => {
+			await retryTest(3, async () => {
+				const esmPath = process.env.TEST_STANDALONE_ESM_PATH || '';
+				const pageContent = testCase.plugin === undefined
+					? generatePageContent(testStandalonePath, testCase.caseContent)
+					: generatePluginPageContent(
+						esmPath,
+						testCase.plugin.packageName,
+						`${esmPath.slice(0, esmPath.lastIndexOf('/') + 1)}${testCase.plugin.folder}.js`,
+						testCase.caseContent,
+						'development',
+						'beforeInteractions'
 					);
-				}
-			});
 
-			await page.setContent(pageContent, { waitUntil: 'load' });
+				const page = await browser.newPage();
+				await page.setViewport({ width: 600, height: 600 });
 
-			await page.evaluate(() => {
-				return (window as unknown as InternalWindow).finishedSetup;
-			});
-
-			const initialInteractionsToPerform = await page.evaluate(() => {
-				if (!(window as unknown as InternalWindow).initialInteractionsToPerform) {
-					return [];
-				}
-				return (window as unknown as InternalWindow).initialInteractionsToPerform();
-			});
-
-			await performInteractions(page, initialInteractionsToPerform);
-
-			await page.evaluate(() => {
-				if ((window as unknown as InternalWindow).afterInitialInteractions) {
-					return (
-						window as unknown as InternalWindow
-					).afterInitialInteractions?.();
-				}
-				return new Promise<void>((resolve: () => void) => {
-					window.requestAnimationFrame(() => {
-						setTimeout(resolve, 50);
-					});
+				const errors: string[] = [];
+				page.on('pageerror', (error: unknown) => {
+					errors.push(error instanceof Error ? error.message : String(error));
 				});
-			});
 
-			const finalInteractionsToPerform = await page.evaluate(() => {
-				if (!(window as unknown as InternalWindow).finalInteractionsToPerform) {
-					return [];
-				}
-				return (window as unknown as InternalWindow).finalInteractionsToPerform();
-			});
-
-			if (finalInteractionsToPerform && finalInteractionsToPerform.length > 0) {
-				await performInteractions(page, finalInteractionsToPerform);
-			}
-
-			await page.evaluate(() => {
-				return new Promise<void>((resolve: () => void) => {
-					(window as unknown as InternalWindow).afterFinalInteractions();
-					window.requestAnimationFrame(() => {
-						setTimeout(resolve, 50);
-					});
+				page.on('response', (response: HTTPResponse) => {
+					if (!response.ok()) {
+						errors.push(
+							`Network error: ${response.url()} status=${response.status()}`
+						);
+					}
 				});
+
+				try {
+					await page.setContent(pageContent, { waitUntil: 'load' });
+					// Module-based plugin pages finish setup after their imports load.
+					const setupKey = testCase.plugin === undefined ? 'finishedSetup' : 'testCaseReady';
+					await page.waitForFunction((key: string) => Object.prototype.hasOwnProperty.call(window, key), {}, setupKey);
+					await page.evaluate(
+						(plugin: boolean) => {
+							const state = window as unknown as InternalWindow;
+							return plugin ? state.testCaseReady : state.finishedSetup;
+						},
+						testCase.plugin !== undefined
+					);
+					await runInteractionsOnPage(page);
+					expect(errors, 'There should not be any errors thrown within the test page.').to.deep.equal([]);
+				} catch (error) {
+					// Preserve the visible state when an interaction assertion fails.
+					const outDir = join(process.env.CMP_OUT_DIR || join(currentDirectory, '.gendata'), groupName || 'library');
+					mkdirSync(outDir, { recursive: true });
+					await page.screenshot({ path: join(outDir, `${testCase.name}.png`) });
+					throw error;
+				} finally {
+					await page.close();
+				}
 			});
-
-			await page.close();
-
-			if (errors.length !== 0) {
-				throw new Error(`Page has errors:\n${errors.join('\n')}`);
-			}
-
-			expect(errors.length).to.be.equal(
-				0,
-				'There should not be any errors thrown within the test page.'
-			);
 		});
 	};
 
@@ -160,18 +132,18 @@ describe('Interactions tests', function(): void {
 	for (const groupName of Object.keys(testCaseGroups)) {
 		if (groupName.length === 0) {
 			for (const testCase of testCaseGroups[groupName]) {
-				runTestCase(testCase);
+				runTestCase(testCase, groupName);
 			}
 		} else {
-			describe(groupName, () => {
+			void describe(groupName, () => {
 				for (const testCase of testCaseGroups[groupName]) {
-					runTestCase(testCase);
+					runTestCase(testCase, groupName);
 				}
 			});
 		}
 	}
 
-	it('number of test cases', () => {
+	void it('number of test cases', () => {
 		// we need to have at least 1 test to check it
 		expect(testCaseCount).to.be.greaterThan(
 			0,

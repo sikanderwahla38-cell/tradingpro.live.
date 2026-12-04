@@ -5,14 +5,15 @@ import { PriceFormatter } from '../formatters/price-formatter';
 import { ensureDefined, ensureNotNull } from '../helpers/assertions';
 import { Delegate } from '../helpers/delegate';
 import { ISubscription } from '../helpers/isubscription';
-import { DeepPartial, merge } from '../helpers/strict-type-checks';
+import { clone, DeepPartial, merge } from '../helpers/strict-type-checks';
 
 import { BarCoordinates, BarPrice, BarPrices } from './bar';
+import { ColorParser } from './colors';
 import { Coordinate } from './coordinate';
 import { FirstValue, IPriceDataSource } from './iprice-data-source';
 import { LayoutOptions } from './layout-options';
 import { LocalizationOptionsBase } from './localization-options';
-import { PriceFormatterFn } from './price-formatter-fn';
+import { PriceFormatterFn, TickmarksPriceFormatterFn } from './price-formatter-fn';
 import { PriceRangeImpl } from './price-range-impl';
 import {
 	canConvertPriceRangeFromLog,
@@ -67,6 +68,7 @@ export interface PriceScaleState {
 export interface PriceMark {
 	coord: Coordinate;
 	label: string;
+	logical: number;
 }
 
 export interface PricedValue {
@@ -166,7 +168,8 @@ export interface PriceScaleOptions {
 	/**
 	 * Indicates if this price scale visible. Ignored by overlay price scales.
 	 *
-	 * @defaultValue `true` for the right price scale and `false` for the left
+	 * @defaultValue `true` for the right price scale and `false` for the left.
+	 * For the yield curve chart, the default is for the left scale to be visible.
 	 */
 	visible: boolean;
 
@@ -190,6 +193,24 @@ export interface PriceScaleOptions {
 	 * @defaultValue 0
 	 */
 	minimumWidth: number;
+
+	/**
+	 * Ensures that tick marks are always visible at the very top and bottom of the price scale,
+	 * regardless of the data range. When enabled, a tick mark will be drawn at both edges of the scale,
+	 * providing clear boundary indicators.
+	 *
+	 * @defaultValue false
+	 */
+	ensureEdgeTickMarksVisible: boolean;
+
+	/**
+	 * Tick mark label density on the price scale.
+	 * A higher value results in more spacing between tick marks, and thus fewer tick marks.
+	 * A lower value results in less spacing and more tick marks.
+	 *
+	 * @defaultValue `2.5`
+	 */
+	tickMarkDensity: number;
 }
 
 interface RangeCache {
@@ -208,6 +229,14 @@ interface MarksCache {
 	firstValueIsNull: boolean;
 }
 
+/**
+ * Builds the full set of options a price scale is created with from chart-level scale options.
+ * Overlay scale options omit `visible` and `autoScale`, so both default to `true` here.
+ */
+export function createPriceScaleOptions(options: Omit<PriceScaleOptions, 'visible' | 'autoScale'> | PriceScaleOptions): PriceScaleOptions {
+	return { visible: true, autoScale: true, ...clone(options) };
+}
+
 export class PriceScale {
 	private readonly _id: string;
 
@@ -222,6 +251,8 @@ export class PriceScale {
 	private _priceRangeSnapshot: PriceRangeImpl | null = null;
 	private _invalidatedForRange: RangeCache = { isValid: false, visibleBars: null };
 
+	private _isCustomPriceRange: boolean = false;
+
 	private _marginAbove: number = 0;
 	private _marginBelow: number = 0;
 
@@ -231,6 +262,7 @@ export class PriceScale {
 	private _modeChanged: Delegate<PriceScaleState, PriceScaleState> = new Delegate();
 
 	private _dataSources: IPriceDataSource[] = [];
+	private _formatterSource: IPriceDataSource | null = null;
 	private _cachedOrderedSources: IPriceDataSource[] | null = null;
 
 	private _marksCache: MarksCache | null = null;
@@ -240,13 +272,20 @@ export class PriceScale {
 	private _formatter: IPriceFormatter = defaultPriceFormatter;
 
 	private _logFormula: LogFormula = logFormulaForPriceRange(null);
+	private _colorParser: ColorParser;
 
-	public constructor(id: string, options: PriceScaleOptions, layoutOptions: LayoutOptions, localizationOptions: LocalizationOptionsBase) {
+	public constructor(id: string, options: PriceScaleOptions, layoutOptions: LayoutOptions, localizationOptions: LocalizationOptionsBase, colorParser: ColorParser) {
 		this._id = id;
 		this._options = options;
 		this._layoutOptions = layoutOptions;
 		this._localizationOptions = localizationOptions;
-		this._markBuilder = new PriceTickMarkBuilder(this, 100, this._coordinateToLogical.bind(this), this._logicalToCoordinate.bind(this));
+		this._colorParser = colorParser;
+		this._markBuilder = new PriceTickMarkBuilder(
+			this,
+			100,
+			this._coordinateToLogical.bind(this),
+			this._logicalToCoordinate.bind(this)
+		);
 	}
 
 	public id(): string {
@@ -290,6 +329,10 @@ export class PriceScale {
 		return this._options.autoScale;
 	}
 
+	public isCustomPriceRange(): boolean {
+		return this._isCustomPriceRange;
+	}
+
 	public isLog(): boolean {
 		return this._options.mode === PriceScaleMode.Logarithmic;
 	}
@@ -300,6 +343,10 @@ export class PriceScale {
 
 	public isIndexedTo100(): boolean {
 		return this._options.mode === PriceScaleMode.IndexedTo100;
+	}
+
+	public getLogFormula(): LogFormula {
+		return this._logFormula;
 	}
 
 	public mode(): PriceScaleState {
@@ -415,6 +462,11 @@ export class PriceScale {
 
 		this._marksCache = null;
 		this._priceRange = newPriceRange;
+	}
+
+	public setCustomPriceRange(newPriceRange: PriceRangeImpl | null): void {
+		this.setPriceRange(newPriceRange);
+		this._toggleCustomPriceRange(newPriceRange !== null);
 	}
 
 	public isEmpty(): boolean {
@@ -538,22 +590,10 @@ export class PriceScale {
 	}
 
 	public orderedSources(): readonly IPriceDataSource[] {
-		if (this._cachedOrderedSources) {
-			return this._cachedOrderedSources;
+		if (!this._cachedOrderedSources) {
+			this._cachedOrderedSources = sortSources<IPriceDataSource>(this._dataSources);
 		}
 
-		let sources: IPriceDataSource[] = [];
-		for (let i = 0; i < this._dataSources.length; i++) {
-			const ds = this._dataSources[i];
-			if (ds.zorder() === null) {
-				ds.setZorder(i + 1);
-			}
-
-			sources.push(ds);
-		}
-
-		sources = sortSources<IPriceDataSource>(sources);
-		this._cachedOrderedSources = sources;
 		return this._cachedOrderedSources;
 	}
 
@@ -775,8 +815,19 @@ export class PriceScale {
 		}
 	}
 
+	public formatLogicalTickmarks(logicals: readonly number[]): string[] {
+		switch (this._options.mode) {
+			case PriceScaleMode.Percentage:
+				return this._formatPercentageTickmarks(logicals);
+			case PriceScaleMode.IndexedTo100:
+				return this.formatter().formatTickmarks(logicals);
+			default:
+				return this._formatTickmarks(logicals as BarPrice[]);
+		}
+	}
+
 	public formatPriceAbsolute(price: number): string {
-		return this._formatPrice(price as BarPrice, ensureNotNull(this._formatterSource()).formatter());
+		return this._formatPrice(price as BarPrice, ensureNotNull(this._formatterSource).formatter());
 	}
 
 	public formatPricePercentage(price: number, baseValue: number): string {
@@ -799,12 +850,30 @@ export class PriceScale {
 		this._dataSources.forEach((s: IPriceDataSource) => s.updateAllViews());
 	}
 
+	public hasVisibleEdgeMarks(): boolean {
+		return this._options.ensureEdgeTickMarksVisible && this.isAutoScale();
+	}
+
+	public getEdgeMarksPadding(): number {
+		return this.fontSize() / 2;
+	}
+
 	public updateFormatter(): void {
 		this._marksCache = null;
-		const formatterSource = this._formatterSource();
+
+		let zOrder = Infinity;
+		this._formatterSource = null;
+		// choose source with the lowest zorder
+		for (const source of this._dataSources) {
+			if (source.zorder() < zOrder) {
+				zOrder = source.zorder();
+				this._formatterSource = source;
+			}
+		}
+
 		let base = 100;
-		if (formatterSource !== null) {
-			base = Math.round(1 / formatterSource.minMove());
+		if (this._formatterSource !== null) {
+			base = Math.round(this._formatterSource.base());
 		}
 
 		this._formatter = defaultPriceFormatter;
@@ -815,9 +884,9 @@ export class PriceScale {
 			this._formatter = new PriceFormatter(100, 1);
 			base = 100;
 		} else {
-			if (formatterSource !== null) {
+			if (this._formatterSource !== null) {
 				// user
-				this._formatter = formatterSource.formatter();
+				this._formatter = this._formatterSource.formatter();
 			}
 		}
 
@@ -835,11 +904,16 @@ export class PriceScale {
 		this._cachedOrderedSources = null;
 	}
 
-	/**
-	 * @returns The {@link IPriceDataSource} that will be used as the "formatter source" (take minMove for formatter).
-	 */
-	private _formatterSource(): IPriceDataSource | null {
-		return this._dataSources[0] || null;
+	public minMove(): number {
+		return this._formatterSource === null || this.isPercentage() || this.isIndexedTo100() ? 1 : 1 / this._formatterSource.base();
+	}
+
+	public colorParser(): ColorParser {
+		return this._colorParser;
+	}
+
+	private _toggleCustomPriceRange(v: boolean): void {
+		this._isCustomPriceRange = v;
 	}
 
 	private _topMarginPx(): number {
@@ -899,6 +973,10 @@ export class PriceScale {
 
 	// eslint-disable-next-line complexity
 	private _recalculatePriceRangeImpl(): void {
+		if (this.isCustomPriceRange() && !this.isAutoScale()) {
+			return;
+		}
+
 		const visibleBars = this._invalidatedForRange.visibleBars;
 		if (visibleBars === null) {
 			return;
@@ -952,6 +1030,11 @@ export class PriceScale {
 			}
 		}
 
+		if (this.hasVisibleEdgeMarks()) {
+			marginAbove = Math.max(marginAbove, this.getEdgeMarksPadding());
+			marginBelow = Math.max(marginBelow, this.getEdgeMarksPadding());
+		}
+
 		if (marginAbove !== this._marginAbove || marginBelow !== this._marginBelow) {
 			this._marginAbove = marginAbove;
 			this._marginBelow = marginBelow;
@@ -962,16 +1045,17 @@ export class PriceScale {
 		if (priceRange !== null) {
 			// keep current range is new is empty
 			if (priceRange.minValue() === priceRange.maxValue()) {
-				const formatterSource = this._formatterSource();
-				const minMove = formatterSource === null || this.isPercentage() || this.isIndexedTo100() ? 1 : formatterSource.minMove();
-
 				// if price range is degenerated to 1 point let's extend it by 10 min move values
 				// to avoid incorrect range and empty (blank) scale (in case of min tick much greater than 1)
-				const extendValue = 5 * minMove;
-
 				if (this.isLog()) {
 					priceRange = convertPriceRangeFromLog(priceRange, this._logFormula);
 				}
+
+				// At huge magnitudes minMove can be smaller than float64 spacing.
+				// Use raw values in both modes, with enough headroom for log
+				// conversion and coordinate round trips as well as range subtraction.
+				const relativeExtension = this.isLog() ? 1e-8 : 1e-14;
+				const extendValue = Math.max(5 * this.minMove(), Math.abs(priceRange.minValue()) * relativeExtension);
 
 				priceRange = new PriceRangeImpl(priceRange.minValue() - extendValue, priceRange.maxValue() + extendValue);
 
@@ -1001,8 +1085,6 @@ export class PriceScale {
 				this._logFormula = logFormulaForPriceRange(null);
 			}
 		}
-
-		this._invalidatedForRange.isValid = true;
 	}
 
 	private _getCoordinateTransformer(): PriceTransformer | null {
@@ -1017,8 +1099,8 @@ export class PriceScale {
 		return null;
 	}
 
-	private _formatValue(value: BarPrice | number, formatter: PriceFormatterFn | undefined, fallbackFormatter?: IPriceFormatter): string {
-		if (formatter === undefined) {
+	private _formatValue(value: BarPrice | number, formatter: PriceFormatterFn | null | undefined, fallbackFormatter?: IPriceFormatter): string {
+		if (formatter == null) {
 			if (fallbackFormatter === undefined) {
 				fallbackFormatter = this.formatter();
 			}
@@ -1028,11 +1110,40 @@ export class PriceScale {
 		return formatter(value as BarPrice);
 	}
 
+	private _formatValues(values: readonly (BarPrice | number)[], formatter: TickmarksPriceFormatterFn | null | undefined, fallbackFormatter?: IPriceFormatter): string[] {
+		if (formatter == null) {
+			if (fallbackFormatter === undefined) {
+				fallbackFormatter = this.formatter();
+			}
+			return fallbackFormatter.formatTickmarks(values);
+		}
+
+		return formatter(values as BarPrice[]);
+	}
+
 	private _formatPrice(price: BarPrice, fallbackFormatter?: IPriceFormatter): string {
 		return this._formatValue(price, this._localizationOptions.priceFormatter, fallbackFormatter);
 	}
 
+	private _formatTickmarks(prices: readonly BarPrice[], fallbackFormatter?: IPriceFormatter): string[] {
+		const priceFormatter = this._localizationOptions.priceFormatter;
+		return this._formatValues(
+			prices,
+			this._localizationOptions.tickmarksPriceFormatter ?? (priceFormatter ? (values: readonly BarPrice[]) => values.map(priceFormatter) : undefined),
+			fallbackFormatter
+		);
+	}
+
 	private _formatPercentage(percentage: number, fallbackFormatter?: IPriceFormatter): string {
 		return this._formatValue(percentage, this._localizationOptions.percentageFormatter, fallbackFormatter);
+	}
+
+	private _formatPercentageTickmarks(percentages: readonly number[], fallbackFormatter?: IPriceFormatter): string[] {
+		const tickmarksPercentageFormatter = this._localizationOptions.percentageFormatter;
+		return this._formatValues(
+			percentages,
+			this._localizationOptions.tickmarksPercentageFormatter ?? (tickmarksPercentageFormatter ? (values: readonly number[]) => values.map(tickmarksPercentageFormatter) : undefined),
+			fallbackFormatter
+		);
 	}
 }

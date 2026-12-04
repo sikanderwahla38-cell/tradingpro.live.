@@ -2,7 +2,8 @@
 set -e
 echo "Preparing"
 
-npm run build
+pnpm build
+pnpm --filter @tradingview/lwc-toolkit --filter "@tradingview/lwc-plugin-*" build
 
 echo "Interactions tests"
-node ./tests/e2e/interactions/runner.js ./dist/lightweight-charts.standalone.development.js
+pnpm e2e:interactions

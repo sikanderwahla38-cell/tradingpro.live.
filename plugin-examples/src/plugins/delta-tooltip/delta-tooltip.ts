@@ -8,11 +8,11 @@ import {
 	ColorType,
 	LineStyleOptions,
 	AreaStyleOptions,
-	ISeriesPrimitivePaneView,
+	IPrimitivePaneView,
 	Time,
 } from 'lightweight-charts';
-import { Delegate, ISubscription } from '../../helpers/delegate';
-import { convertTime, formattedDateAndTime } from '../../helpers/time';
+import { Delegate, ISubscription } from '@tradingview/lwc-toolkit/delegate';
+import { convertTime, formattedDateAndTime } from '@tradingview/lwc-toolkit/time';
 import {
 	MultiTouchCrosshairPaneView,
 	TooltipCrosshairLineData,
@@ -58,7 +58,7 @@ export class DeltaTooltipPrimitive implements ISeriesPrimitive<Time> {
 	private _options: TooltipPrimitiveOptions;
 	_crosshairPaneView: MultiTouchCrosshairPaneView;
 	_deltaTooltipPaneView: DeltaTooltipPaneView;
-	_paneViews: ISeriesPrimitivePaneView[];
+	_paneViews: IPrimitivePaneView[];
 	_crosshairData: TooltipCrosshairLineData[] = [];
 	_tooltipData: Partial<DeltaTooltipData>;
 	_attachedParams: SeriesAttachedParameter<Time> | undefined;

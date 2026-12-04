@@ -1,5 +1,5 @@
 import { CustomPriceLine } from '../../model/custom-price-line';
-import { ISeries } from '../../model/series';
+import { ISeries } from '../../model/iseries';
 import { SeriesType } from '../../model/series-options';
 
 import { SeriesHorizontalLinePaneView } from './series-horizontal-line-pane-view';
@@ -32,6 +32,7 @@ export class CustomPriceLinePaneView extends SeriesHorizontalLinePaneView {
 		data.color = lineOptions.color;
 		data.lineWidth = lineOptions.lineWidth;
 		data.lineStyle = lineOptions.lineStyle;
+		data.hitTestTolerance = lineOptions.hitTestTolerance;
 		data.externalId = this._priceLine.options().id;
 	}
 }

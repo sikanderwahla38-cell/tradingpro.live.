@@ -15,7 +15,7 @@ function generateData() {
 function runTestCase(container) {
 	const chart = window.chart = LightweightCharts.createChart(container, { layout: { attributionLogo: false } });
 
-	const lineSeries = chart.addLineSeries({
+	const lineSeries = chart.addSeries(LightweightCharts.LineSeries, {
 		priceFormat: {
 			type: 'price',
 			precision: 4,
@@ -41,7 +41,7 @@ function runTestCase(container) {
 			minMove: 0.05,
 		},
 	});
-	console.assert(lineSeries.priceFormatter().format(12.1) === '12.0%', 'Wrong format');
+	console.assert(lineSeries.priceFormatter().format(12.1) === '12.100%', 'Wrong format');
 
 	lineSeries.applyOptions({
 		priceFormat: {

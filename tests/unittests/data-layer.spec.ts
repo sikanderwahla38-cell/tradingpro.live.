@@ -1,11 +1,12 @@
+/* eslint-disable @typescript-eslint/no-floating-promises */
 import * as chai from 'chai';
 import { expect } from 'chai';
 import chaiExclude from 'chai-exclude';
-import { describe, it } from 'mocha';
+import { describe, it } from 'node:test';
 
 import { ensureDefined } from '../../src/helpers/assertions';
 import { BarData, HistogramData, LineData, WhitespaceData } from '../../src/model/data-consumer';
-import { DataLayer, SeriesChanges } from '../../src/model/data-layer';
+import { DataLayer, InternalTimeScalePoint, SeriesChanges } from '../../src/model/data-layer';
 import { HorzScaleBehaviorTime } from '../../src/model/horz-scale-behavior-time/horz-scale-behavior-time';
 import { convertTime, stringToBusinessDay } from '../../src/model/horz-scale-behavior-time/time-utils';
 import { BusinessDay, Time, TimePoint, UTCTimestamp } from '../../src/model/horz-scale-behavior-time/types';
@@ -20,13 +21,21 @@ chai.use(chaiExclude);
 function createSeriesMock<T extends SeriesType = SeriesType>(seriesType?: T): Series<T> {
 	const data = new PlotList();
 
-	// eslint-disable-next-line @typescript-eslint/consistent-type-assertions
 	return {
 		bars: () => data,
+		conflatedBars: () => data,
 		seriesType: () => seriesType || 'Line',
 		customSeriesPlotValuesBuilder: () => {},
 		customSeriesWhitespaceCheck: () => {},
-	} as Series<T>;
+		isConflationEnabled: () => false, // Default to false for tests
+		updateLastConflatedChunk: () => {}, // Empty implementation for tests
+		model: () => ({
+			timeScale: () => ({
+				options: () => ({ enableConflation: false }),
+				conflationFactor: () => 1,
+			}),
+		}),
+	} as unknown as Series<T>;
 }
 
 // just for tests
@@ -34,11 +43,23 @@ function dataItemAt(time: Time): BarData<Time> & LineData<Time> & HistogramData<
 	return { time, value: 0, open: 0, high: 0, low: 0, close: 0 };
 }
 
+function changedDataItemAt(time: Time): BarData<Time> & LineData<Time> & HistogramData<Time> {
+	return { time, value: 1, open: 1, high: 1, low: 1, close: 1 };
+}
+
 function whitespaceItemAt(time: Time): WhitespaceData<Time> {
 	return { time };
 }
 
 const behavior = new HorzScaleBehaviorTime();
+
+function candlestickDataAt(time: Time, open: number, high: number, low: number, close: number): BarData<Time> {
+	return { time, open, high, low, close };
+}
+
+function lineDataAt(time: Time, value: number): LineData<Time> {
+	return { time, value };
+}
 
 describe('DataLayer', () => {
 	it('should be able to append new series with updating time scale', () => {
@@ -198,7 +219,7 @@ describe('DataLayer', () => {
 		dataLayer.setSeriesData(series2, [dataItemAt(2000 as UTCTimestamp), dataItemAt(4000 as UTCTimestamp)]);
 
 		// add a new point
-		const updateResult1 = dataLayer.updateSeriesData(series1, dataItemAt(5000 as UTCTimestamp));
+		const updateResult1 = dataLayer.updateSeriesData(series1, dataItemAt(5000 as UTCTimestamp), false);
 		expect(updateResult1.timeScale.baseIndex).to.be.equal(4 as TimePointIndex);
 		expect(updateResult1.timeScale.points).excludingEvery('pointData').to.have.deep.members([
 			{ time: { timestamp: 1000 }, timeWeight: 70, originalTime: 1000 },
@@ -220,7 +241,7 @@ describe('DataLayer', () => {
 		*/
 
 		// add one more point
-		const updateResult2 = dataLayer.updateSeriesData(series2, dataItemAt(6000 as UTCTimestamp));
+		const updateResult2 = dataLayer.updateSeriesData(series2, dataItemAt(6000 as UTCTimestamp), false);
 		expect(updateResult2.timeScale.baseIndex).to.be.equal(5 as TimePointIndex);
 		expect(updateResult2.timeScale.points).excludingEvery('pointData').to.have.deep.members([
 			{ time: { timestamp: 1000 }, timeWeight: 70, originalTime: 1000 },
@@ -254,7 +275,7 @@ describe('DataLayer', () => {
 		dataLayer.setSeriesData(series2, [dataItemAt(2000 as UTCTimestamp), dataItemAt(4000 as UTCTimestamp)]);
 
 		// change the last point of the first series
-		const updateResult1 = dataLayer.updateSeriesData(series1, dataItemAt(4000 as UTCTimestamp));
+		const updateResult1 = dataLayer.updateSeriesData(series1, dataItemAt(4000 as UTCTimestamp), false);
 		expect(updateResult1.timeScale.baseIndex).to.be.equal(2 as TimePointIndex);
 		expect(updateResult1.timeScale.points).to.be.equal(undefined);
 		expect(updateResult1.timeScale.firstChangedPointIndex).to.be.equal(undefined);
@@ -268,7 +289,7 @@ describe('DataLayer', () => {
 		});
 
 		// change the last point of the second series
-		const updateResult2 = dataLayer.updateSeriesData(series2, dataItemAt(4000 as UTCTimestamp));
+		const updateResult2 = dataLayer.updateSeriesData(series2, dataItemAt(4000 as UTCTimestamp), false);
 		expect(updateResult2.timeScale.baseIndex).to.be.equal(2 as TimePointIndex);
 		expect(updateResult2.timeScale.points).to.be.equal(undefined);
 		expect(updateResult2.timeScale.firstChangedPointIndex).to.be.equal(undefined);
@@ -279,6 +300,108 @@ describe('DataLayer', () => {
 				{ index: 1, time: { timestamp: 2000 } },
 				{ index: 2, time: { timestamp: 4000 } },
 			]);
+		});
+	});
+
+	it('should be able to change an historical point', () => {
+		const dataLayer = new DataLayer<Time>(behavior);
+
+		// actually we don't need to use Series, so we just use new Object()
+		const series1 = createSeriesMock();
+		const series2 = createSeriesMock();
+
+		dataLayer.setSeriesData(
+			series1,
+			[
+				dataItemAt(1000 as UTCTimestamp),
+				dataItemAt(3000 as UTCTimestamp),
+				dataItemAt(4000 as UTCTimestamp),
+				dataItemAt(6000 as UTCTimestamp),
+				dataItemAt(8000 as UTCTimestamp),
+			]
+		);
+		dataLayer.setSeriesData(
+			series2,
+			[
+				dataItemAt(2000 as UTCTimestamp),
+				dataItemAt(5000 as UTCTimestamp),
+				dataItemAt(7000 as UTCTimestamp),
+			]
+		);
+
+		// change a point of the first series which is not the last point.
+		const HISTORICAL_UPDATE = true;
+		const updateResult1 = dataLayer.updateSeriesData(series1, changedDataItemAt(3000 as UTCTimestamp), HISTORICAL_UPDATE);
+		expect(updateResult1.timeScale.baseIndex).to.be.equal(7 as TimePointIndex);
+		expect(updateResult1.timeScale.points).to.be.equal(undefined);
+		expect(updateResult1.timeScale.firstChangedPointIndex).to.be.equal(undefined);
+		expect(updateResult1.series.size).to.be.equal(1);
+		updateResult1.series.forEach((updatePacket: SeriesChanges, series: Series<SeriesType>) => {
+			expect(series).to.be.equal(series1);
+			expect(updatePacket.data).excludingEvery(['value', 'originalTime']).to.have.deep.members([
+				{ index: 0, time: { timestamp: 1000 } },
+				{ index: 2, time: { timestamp: 3000 } },
+				{ index: 3, time: { timestamp: 4000 } },
+				{ index: 5, time: { timestamp: 6000 } },
+				{ index: 7, time: { timestamp: 8000 } },
+			]);
+			expect(updatePacket.data[0].value[PlotRowValueIndex.Close]).to.be.equal(0);
+			expect(updatePacket.data[1].value[PlotRowValueIndex.Close]).to.be.equal(1);
+			expect(updatePacket.data[2].value[PlotRowValueIndex.Close]).to.be.equal(0);
+		});
+		const updateResult2 = dataLayer.updateSeriesData(series1, changedDataItemAt(6000 as UTCTimestamp), HISTORICAL_UPDATE);
+		expect(updateResult2.timeScale.baseIndex).to.be.equal(7 as TimePointIndex);
+		expect(updateResult2.timeScale.points).to.be.equal(undefined);
+		expect(updateResult2.timeScale.firstChangedPointIndex).to.be.equal(undefined);
+		expect(updateResult2.series.size).to.be.equal(1);
+		updateResult2.series.forEach((updatePacket: SeriesChanges, series: Series<SeriesType>) => {
+			expect(series).to.be.equal(series1);
+			expect(updatePacket.data).excludingEvery(['value', 'originalTime']).to.have.deep.members([
+				{ index: 0, time: { timestamp: 1000 } },
+				{ index: 2, time: { timestamp: 3000 } },
+				{ index: 3, time: { timestamp: 4000 } },
+				{ index: 5, time: { timestamp: 6000 } },
+				{ index: 7, time: { timestamp: 8000 } },
+			]);
+			expect(updatePacket.data[2].value[PlotRowValueIndex.Close]).to.be.equal(0);
+			expect(updatePacket.data[3].value[PlotRowValueIndex.Close]).to.be.equal(1);
+			expect(updatePacket.data[4].value[PlotRowValueIndex.Close]).to.be.equal(0);
+		});
+
+		const updateResult3 = dataLayer.updateSeriesData(series1, changedDataItemAt(4000 as UTCTimestamp), HISTORICAL_UPDATE);
+		expect(updateResult3.timeScale.baseIndex).to.be.equal(7 as TimePointIndex);
+		expect(updateResult3.timeScale.points).to.be.equal(undefined);
+		expect(updateResult3.timeScale.firstChangedPointIndex).to.be.equal(undefined);
+		expect(updateResult3.series.size).to.be.equal(1);
+		updateResult3.series.forEach((updatePacket: SeriesChanges, series: Series<SeriesType>) => {
+			expect(series).to.be.equal(series1);
+			expect(updatePacket.data).excludingEvery(['value', 'originalTime']).to.have.deep.members([
+				{ index: 0, time: { timestamp: 1000 } },
+				{ index: 2, time: { timestamp: 3000 } },
+				{ index: 3, time: { timestamp: 4000 } },
+				{ index: 5, time: { timestamp: 6000 } },
+				{ index: 7, time: { timestamp: 8000 } },
+			]);
+			expect(updatePacket.data[2].value[PlotRowValueIndex.Close]).to.be.equal(1);
+			expect(updatePacket.data[3].value[PlotRowValueIndex.Close]).to.be.equal(1);
+			expect(updatePacket.data[4].value[PlotRowValueIndex.Close]).to.be.equal(0);
+		});
+
+		const updateResult4 = dataLayer.updateSeriesData(series1, changedDataItemAt(8000 as UTCTimestamp), HISTORICAL_UPDATE);
+		expect(updateResult4.timeScale.baseIndex).to.be.equal(7 as TimePointIndex);
+		expect(updateResult4.timeScale.points).to.be.equal(undefined);
+		expect(updateResult4.timeScale.firstChangedPointIndex).to.be.equal(undefined);
+		expect(updateResult4.series.size).to.be.equal(1);
+		updateResult4.series.forEach((updatePacket: SeriesChanges, series: Series<SeriesType>) => {
+			expect(series).to.be.equal(series1);
+			expect(updatePacket.data).excludingEvery(['value', 'originalTime']).to.have.deep.members([
+				{ index: 0, time: { timestamp: 1000 } },
+				{ index: 2, time: { timestamp: 3000 } },
+				{ index: 3, time: { timestamp: 4000 } },
+				{ index: 5, time: { timestamp: 6000 } },
+				{ index: 7, time: { timestamp: 8000 } },
+			]);
+			expect(updatePacket.data[4].value[PlotRowValueIndex.Close]).to.be.equal(1);
 		});
 	});
 
@@ -293,7 +416,7 @@ describe('DataLayer', () => {
 		dataLayer.setSeriesData(series2, [dataItemAt(2000 as UTCTimestamp), dataItemAt(3000 as UTCTimestamp)]);
 
 		// add a new point in the end of one series but not in the end of all points
-		const updateResult = dataLayer.updateSeriesData(series2, dataItemAt(4000 as UTCTimestamp));
+		const updateResult = dataLayer.updateSeriesData(series2, dataItemAt(4000 as UTCTimestamp), false);
 		expect(updateResult.timeScale.baseIndex).to.be.equal(4 as TimePointIndex);
 		expect(updateResult.timeScale.points).excludingEvery('pointData').to.have.deep.members([
 			{ time: { timestamp: 2000 }, timeWeight: 22, originalTime: 2000 },
@@ -381,7 +504,7 @@ describe('DataLayer', () => {
 		const dataLayer = new DataLayer<Time>(behavior);
 		const series = createSeriesMock();
 		dataLayer.setSeriesData(series, [dataItemAt({ day: 1, month: 10, year: 2019 })]);
-		expect(() => dataLayer.updateSeriesData(series, dataItemAt(5000 as UTCTimestamp)))
+		expect(() => dataLayer.updateSeriesData(series, dataItemAt(5000 as UTCTimestamp), false))
 			.to.throw();
 	});
 
@@ -399,6 +522,26 @@ describe('DataLayer', () => {
 	it('stringToBusinessDay', () => {
 		expect(stringToBusinessDay('2019-05-01')).to.be.deep.equal({ day: 1, month: 5, year: 2019 });
 		expect(() => stringToBusinessDay('2019-15-01')).to.throw();
+	});
+
+	it('stringToBusinessDay should parse yyyy-mm-dd dates regardless of timezone and reject other formats', () => {
+		const originalTz = process.env.TZ;
+		try {
+			for (const tz of ['Asia/Kolkata', 'Pacific/Kiritimati', 'UTC', 'America/New_York']) {
+				process.env.TZ = tz;
+				expect(stringToBusinessDay('2026-01-05'), tz).to.be.deep.equal({ day: 5, month: 1, year: 2026 });
+				expect(stringToBusinessDay('2026-12-31'), tz).to.be.deep.equal({ day: 31, month: 12, year: 2026 });
+				for (const value of ['2026-1-5', '2026-01-5', '2026-1-05', '2026/01/05', 'Jan 5 2026', '2026-01-05T00:00:00Z']) {
+					expect(() => stringToBusinessDay(value), `${tz} ${value}`).to.throw(`Invalid date string=${value}`);
+				}
+			}
+		} finally {
+			if (originalTz === undefined) {
+				delete process.env.TZ;
+			} else {
+				process.env.TZ = originalTz;
+			}
+		}
 	});
 
 	it('should ignore "value" fields on OHLC-based series update', () => {
@@ -499,6 +642,30 @@ describe('DataLayer', () => {
 		expect(seriesUpdate).not.to.be.equal(undefined);
 
 		expect(seriesUpdate?.data).excludingEvery(['value', 'originalTime']).to.have.deep.members([
+			{ index: 0, time: { timestamp: 1000 } },
+			{ index: 1, time: { timestamp: 3000 } },
+		]);
+	});
+
+	it('should keep time-scale points when the only series is set twice before another series is added gh#2154', () => {
+		const dataLayer = new DataLayer<Time>(behavior);
+		const series1 = createSeriesMock();
+		const series2 = createSeriesMock();
+
+		dataLayer.setSeriesData(series1, [dataItemAt(1000 as UTCTimestamp), dataItemAt(3000 as UTCTimestamp)]);
+		dataLayer.setSeriesData(series1, [dataItemAt(1000 as UTCTimestamp), dataItemAt(3000 as UTCTimestamp)]);
+		dataLayer.setSeriesData(series2, [dataItemAt(1000 as UTCTimestamp), dataItemAt(3000 as UTCTimestamp)]);
+
+		const updateResult = dataLayer.setSeriesData(series1, [dataItemAt(1000 as UTCTimestamp), dataItemAt(3000 as UTCTimestamp)]);
+
+		expect(updateResult.timeScale.baseIndex).to.be.equal(1 as TimePointIndex);
+		expect(updateResult.timeScale.points).to.be.equal(undefined);
+		expect(updateResult.timeScale.firstChangedPointIndex).to.be.equal(undefined);
+		expect(updateResult.series.size).to.be.equal(1);
+
+		const series1Update = updateResult.series.get(series1);
+		expect(series1Update).not.to.be.equal(undefined);
+		expect(series1Update?.data).excludingEvery(['value', 'originalTime']).to.have.deep.members([
 			{ index: 0, time: { timestamp: 1000 } },
 			{ index: 1, time: { timestamp: 3000 } },
 		]);
@@ -696,7 +863,7 @@ describe('DataLayer', () => {
 			]);
 
 			// change the last point of the first series
-			const updateResult = dataLayer.updateSeriesData(series1, dataItemAt(4000 as UTCTimestamp));
+			const updateResult = dataLayer.updateSeriesData(series1, dataItemAt(4000 as UTCTimestamp), false);
 			updateResult.series.forEach((seriesUpdate: SeriesChanges, series: Series<SeriesType>) => {
 				expect(seriesUpdate.data.length).to.be.equal(2);
 
@@ -724,7 +891,7 @@ describe('DataLayer', () => {
 				},
 			]);
 
-			const updateResult = dataLayer.updateSeriesData(series, whitespaceItemAt(5000 as UTCTimestamp));
+			const updateResult = dataLayer.updateSeriesData(series, whitespaceItemAt(5000 as UTCTimestamp), false);
 
 			expect(updateResult.timeScale.baseIndex).to.be.equal(1 as TimePointIndex);
 			expect(updateResult.timeScale.points).to.be.equal(undefined);
@@ -743,7 +910,7 @@ describe('DataLayer', () => {
 			expect((seriesUpdate.data[1].time as unknown as TimePoint).timestamp).to.be.equal(4000 as UTCTimestamp);
 
 			// Update the last item from whitespace back to a normal data item (without customValue)
-			const updateResultTwo = dataLayer.updateSeriesData(series, dataItemAt(5000 as UTCTimestamp));
+			const updateResultTwo = dataLayer.updateSeriesData(series, dataItemAt(5000 as UTCTimestamp), false);
 			updateResultTwo.series.forEach((seriesUpdateTwo: SeriesChanges, updatedSeries: Series<SeriesType>) => {
 				expect(seriesUpdateTwo.data.length).to.be.equal(3);
 
@@ -801,7 +968,7 @@ describe('DataLayer', () => {
 				dataItemAt(4000 as UTCTimestamp),
 			]);
 
-			const updateResult = dataLayer.updateSeriesData(series, whitespaceItemAt(5000 as UTCTimestamp));
+			const updateResult = dataLayer.updateSeriesData(series, whitespaceItemAt(5000 as UTCTimestamp), false);
 
 			expect(updateResult.timeScale.baseIndex).to.be.equal(1 as TimePointIndex);
 			expect(updateResult.timeScale.points).excludingEvery('pointData').to.have.deep.members([
@@ -835,7 +1002,7 @@ describe('DataLayer', () => {
 				whitespaceItemAt(5000 as UTCTimestamp),
 			]);
 
-			const updateResult = dataLayer.updateSeriesData(series, dataItemAt(5000 as UTCTimestamp));
+			const updateResult = dataLayer.updateSeriesData(series, dataItemAt(5000 as UTCTimestamp), false);
 
 			expect(updateResult.timeScale.baseIndex).to.be.equal(2 as TimePointIndex);
 			expect(updateResult.timeScale.points).to.be.equal(undefined);
@@ -864,7 +1031,7 @@ describe('DataLayer', () => {
 				dataItemAt(5000 as UTCTimestamp),
 			]);
 
-			const updateResult = dataLayer.updateSeriesData(series, whitespaceItemAt(5000 as UTCTimestamp));
+			const updateResult = dataLayer.updateSeriesData(series, whitespaceItemAt(5000 as UTCTimestamp), false);
 
 			expect(updateResult.timeScale.baseIndex).to.be.equal(1 as TimePointIndex);
 			expect(updateResult.timeScale.points).to.be.equal(undefined);
@@ -883,6 +1050,138 @@ describe('DataLayer', () => {
 			expect((seriesUpdate.data[1].time as unknown as TimePoint).timestamp).to.be.equal(4000 as UTCTimestamp);
 		});
 
+		it('should insert a bar when a historical update replaces a whitespace in the middle', () => {
+			const dataLayer = new DataLayer<Time>(behavior);
+
+			const series = createSeriesMock();
+
+			dataLayer.setSeriesData(series, [
+				dataItemAt(1000 as UTCTimestamp),
+				whitespaceItemAt(2000 as UTCTimestamp),
+				dataItemAt(3000 as UTCTimestamp),
+			]);
+
+			const updateResult = dataLayer.updateSeriesData(series, dataItemAt(2000 as UTCTimestamp), true);
+
+			expect(updateResult.timeScale.baseIndex).to.be.equal(2 as TimePointIndex);
+			expect(updateResult.timeScale.points).to.be.equal(undefined);
+			expect(updateResult.series.size).to.be.equal(1);
+
+			const seriesUpdate = updateResult.series.get(series) as SeriesChanges;
+			expect(seriesUpdate.data).excludingEvery(['value', 'originalTime']).to.have.deep.members([
+				{ index: 0, time: { timestamp: 1000 } },
+				{ index: 1, time: { timestamp: 2000 } },
+				{ index: 2, time: { timestamp: 3000 } },
+			]);
+		});
+
+		it('should insert a bar when a historical update targets a time point only another series has', () => {
+			const dataLayer = new DataLayer<Time>(behavior);
+
+			const series1 = createSeriesMock();
+			const series2 = createSeriesMock();
+
+			dataLayer.setSeriesData(series1, [
+				dataItemAt(1000 as UTCTimestamp),
+				dataItemAt(2000 as UTCTimestamp),
+				dataItemAt(3000 as UTCTimestamp),
+			]);
+			dataLayer.setSeriesData(series2, [
+				dataItemAt(1000 as UTCTimestamp),
+				dataItemAt(3000 as UTCTimestamp),
+			]);
+
+			const updateResult = dataLayer.updateSeriesData(series2, dataItemAt(2000 as UTCTimestamp), true);
+
+			expect(updateResult.timeScale.points).to.be.equal(undefined);
+
+			const seriesUpdate = updateResult.series.get(series2) as SeriesChanges;
+			expect(seriesUpdate.data).excludingEvery(['value', 'originalTime']).to.have.deep.members([
+				{ index: 0, time: { timestamp: 1000 } },
+				{ index: 1, time: { timestamp: 2000 } },
+				{ index: 2, time: { timestamp: 3000 } },
+			]);
+		});
+
+		it('should not remove a bar when a historical update sets whitespace where the series has no bar', () => {
+			const dataLayer = new DataLayer<Time>(behavior);
+
+			const series = createSeriesMock();
+
+			dataLayer.setSeriesData(series, [
+				dataItemAt(1000 as UTCTimestamp),
+				whitespaceItemAt(2000 as UTCTimestamp),
+				dataItemAt(3000 as UTCTimestamp),
+			]);
+
+			const updateResult = dataLayer.updateSeriesData(series, whitespaceItemAt(2000 as UTCTimestamp), true);
+
+			const seriesUpdate = updateResult.series.get(series) as SeriesChanges;
+			expect(seriesUpdate.data).excludingEvery(['value', 'originalTime']).to.have.deep.members([
+				{ index: 0, time: { timestamp: 1000 } },
+				{ index: 2, time: { timestamp: 3000 } },
+			]);
+		});
+
+		it('should keep appending in order after a historical update inserts a new last bar', () => {
+			const dataLayer = new DataLayer<Time>(behavior);
+
+			const series1 = createSeriesMock();
+			const series2 = createSeriesMock();
+
+			dataLayer.setSeriesData(series1, [
+				dataItemAt(1000 as UTCTimestamp),
+				dataItemAt(2000 as UTCTimestamp),
+			]);
+			dataLayer.setSeriesData(series2, [
+				dataItemAt(1000 as UTCTimestamp),
+				dataItemAt(3000 as UTCTimestamp),
+			]);
+
+			dataLayer.updateSeriesData(series1, dataItemAt(3000 as UTCTimestamp), true);
+			const updateResult = dataLayer.updateSeriesData(series1, dataItemAt(4000 as UTCTimestamp), false);
+
+			const seriesUpdate = updateResult.series.get(series1) as SeriesChanges;
+			expect(seriesUpdate.data.map((row: SeriesChanges['data'][number]) => row.index)).to.be.deep.equal([0, 1, 2, 3]);
+			expect(seriesUpdate.data.map((row: SeriesChanges['data'][number]) => (row.time as unknown as TimePoint).timestamp)).to.be.deep.equal([1000, 2000, 3000, 4000]);
+		});
+
+		it('should not move the last time back when a historical update inserts a bar before trailing whitespace', () => {
+			const dataLayer = new DataLayer<Time>(behavior);
+
+			const series = createSeriesMock();
+
+			dataLayer.setSeriesData(series, [
+				dataItemAt(1000 as UTCTimestamp),
+				whitespaceItemAt(2000 as UTCTimestamp),
+				whitespaceItemAt(3000 as UTCTimestamp),
+			]);
+
+			dataLayer.updateSeriesData(series, dataItemAt(2000 as UTCTimestamp), true);
+
+			// same as after setData([1000, 2000, whitespace 3000]): the last time is still 3000
+			expect(() => dataLayer.updateSeriesData(series, dataItemAt(2500 as UTCTimestamp), false)).to.throw('Cannot update oldest data');
+			expect(() => dataLayer.updateSeriesData(series, dataItemAt(2000 as UTCTimestamp), false)).to.throw('Cannot update oldest data');
+		});
+
+		it('should move the last time forward when a historical update sets whitespace after the last bar', () => {
+			const dataLayer = new DataLayer<Time>(behavior);
+
+			const series1 = createSeriesMock();
+			const series2 = createSeriesMock();
+
+			dataLayer.setSeriesData(series1, [dataItemAt(1000 as UTCTimestamp)]);
+			dataLayer.setSeriesData(series2, [
+				dataItemAt(1000 as UTCTimestamp),
+				dataItemAt(3000 as UTCTimestamp),
+			]);
+
+			dataLayer.updateSeriesData(series1, whitespaceItemAt(3000 as UTCTimestamp), true);
+
+			// same as after setData([1000, whitespace 3000]): the last time is 3000
+			expect(() => dataLayer.updateSeriesData(series1, dataItemAt(2000 as UTCTimestamp), false)).to.throw('Cannot update oldest data');
+		});
+
 		it('should generate full update if whitespace extends timescale', () => {
 			const dataLayer = new DataLayer<Time>(behavior);
 
@@ -899,7 +1198,7 @@ describe('DataLayer', () => {
 				dataItemAt(3000 as UTCTimestamp),
 			]);
 
-			const updateResult = dataLayer.updateSeriesData(series2, whitespaceItemAt(4000 as UTCTimestamp));
+			const updateResult = dataLayer.updateSeriesData(series2, whitespaceItemAt(4000 as UTCTimestamp), false);
 
 			expect(updateResult.timeScale.baseIndex).to.be.equal(4 as TimePointIndex);
 			expect(updateResult.timeScale.points).excludingEvery('pointData').to.have.deep.members([
@@ -984,6 +1283,102 @@ describe('DataLayer', () => {
 					expect((seriesUpdate.data[1].time as unknown as TimePoint).timestamp).to.be.equal(3000 as UTCTimestamp);
 				}
 			});
+		});
+	});
+
+	describe('Series Popping', () => {
+		it('should pop data from series and return popped items', () => {
+			const dataLayer = new DataLayer<Time>(behavior);
+			const series = createSeriesMock('Candlestick');
+
+			const testData = [
+				candlestickDataAt(1000 as UTCTimestamp, 75.16, 82.84, 36.16, 45.72),
+				candlestickDataAt(2000 as UTCTimestamp, 45.12, 53.9, 45.12, 48.09),
+				candlestickDataAt(3000 as UTCTimestamp, 60.71, 60.71, 53.39, 59.29),
+				candlestickDataAt(4000 as UTCTimestamp, 68.26, 68.26, 59.04, 60.5),
+				candlestickDataAt(5000 as UTCTimestamp, 67.71, 105.85, 66.67, 91.04),
+				candlestickDataAt(6000 as UTCTimestamp, 91.04, 121.4, 82.7, 111.4),
+			];
+
+			dataLayer.setSeriesData(series, testData);
+
+			const [popped1, updateResponse1] = dataLayer.popSeriesData(series, 1);
+			expect(popped1).to.have.length(1);
+			expect(updateResponse1.series.get(series)?.data).to.have.length(5);
+			expect(updateResponse1.timeScale.baseIndex).to.equal(4);
+			expect(popped1[0].time).to.deep.equal({ timestamp: 6000 });
+			expect(popped1[0].value[0]).to.equal(91.04); // open
+			expect(popped1[0].value[1]).to.equal(121.4); // high
+			expect(popped1[0].value[2]).to.equal(82.7); // low
+			expect(popped1[0].value[3]).to.equal(111.4); // close
+
+			const [popped2, updateResponse2] = dataLayer.popSeriesData(series, 2);
+			expect(popped2).to.have.length(2);
+			expect(updateResponse2.series.get(series)?.data).to.have.length(3);
+			expect(updateResponse2.timeScale.baseIndex).to.equal(2);
+			expect(popped2[0].time).to.deep.equal({ timestamp: 5000 });
+			expect(popped2[1].time).to.deep.equal({ timestamp: 4000 });
+
+			const [popped3, updateResponse3] = dataLayer.popSeriesData(series, 10);
+			expect(popped3).to.have.length(3);
+			expect(updateResponse3.series.get(series)?.data).to.have.length(0);
+			expect(updateResponse3.timeScale.baseIndex).to.equal(0);
+			expect(popped3[0].time).to.deep.equal({ timestamp: 3000 });
+			expect(popped3[1].time).to.deep.equal({ timestamp: 2000 });
+			expect(popped3[2].time).to.deep.equal({ timestamp: 1000 });
+
+			const [popped4, updateResponse4] = dataLayer.popSeriesData(series, 1);
+			expect(popped4).to.have.length(0);
+			expect(updateResponse4.series.get(series)?.data).to.have.length(0);
+			expect(updateResponse4.timeScale.baseIndex).to.equal(0);
+
+			const [popped5, updateResponse5] = dataLayer.popSeriesData(series, 0);
+			expect(popped5).to.have.length(0);
+			expect(updateResponse5.series.has(series)).to.equal(false);
+			expect(updateResponse5.timeScale.baseIndex).to.equal(0);
+		});
+
+		it('popping data when there are multiple series should update the timescale correctly', () => {
+			const dataLayer = new DataLayer<Time>(behavior);
+			const series1 = createSeriesMock('Candlestick');
+			const series2 = createSeriesMock('Line');
+
+			const testData1 = [
+				candlestickDataAt(1000 as UTCTimestamp, 75.16, 82.84, 36.16, 45.72),
+				candlestickDataAt(2000 as UTCTimestamp, 45.12, 53.9, 45.12, 48.09),
+			];
+
+			const testData2 = [
+				// Deliberately 1 overlap in times with testData1
+				lineDataAt(2000 as UTCTimestamp, 68.26),
+				lineDataAt(3000 as UTCTimestamp, 60.71),
+			];
+			dataLayer.setSeriesData(series1, testData1);
+			dataLayer.setSeriesData(series2, testData2);
+
+			const [popped1, updateResponse1] = dataLayer.popSeriesData(series1, 1);
+			expect(popped1).to.have.length(1);
+			expect(updateResponse1.timeScale.baseIndex).to.equal(2);
+			expect(updateResponse1.timeScale.points).not.to.be.equal(undefined);
+			expect(updateResponse1.timeScale.points).to.have.length(3);
+			const points1 = updateResponse1.timeScale.points as InternalTimeScalePoint[];
+			expect(points1[0].time).to.deep.equal({ timestamp: 1000 });
+			expect(points1[1].time).to.deep.equal({ timestamp: 2000 });
+			expect(points1[1].pointData.mapping.size).to.equal(1);
+			expect(points1[2].time).to.deep.equal({ timestamp: 3000 });
+
+			const [popped2, updateResponse2] = dataLayer.popSeriesData(series1, 1);
+			expect(popped2).to.have.length(1);
+			expect(updateResponse2.timeScale.baseIndex).to.equal(1);
+			expect(updateResponse2.timeScale.points).not.to.be.equal(undefined);
+			expect(updateResponse2.timeScale.points).to.have.length(2);
+			const points2 = updateResponse2.timeScale.points as InternalTimeScalePoint[];
+			expect(points2[0].time).to.deep.equal({ timestamp: 2000 });
+			expect(points2[1].time).to.deep.equal({ timestamp: 3000 });
+
+			const [popped3, updateResponse3] = dataLayer.popSeriesData(series2, 2);
+			expect(popped3).to.have.length(2);
+			expect(updateResponse3.timeScale.baseIndex).to.equal(0);
 		});
 	});
 });

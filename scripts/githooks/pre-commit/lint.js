@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
-const childProcess = require('child_process');
-const fs = require('fs');
-const path = require('path');
+import * as childProcess from 'node:child_process';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 
 const redColor = '\x1b[1;31m';
 const noColor = '\x1b[0m';
@@ -30,38 +30,32 @@ function checkGitConflicts(files) {
 	return hasErrors;
 }
 
-function run(cmd) {
+function run(file, args) {
 	try {
-		childProcess.execSync(cmd, { stdio: 'inherit' });
+		childProcess.execFileSync(file, args, { stdio: 'inherit' });
 		return false;
 	} catch (e) {
 		return true;
 	}
 }
 
-function shellEscape(arg) {
-	if (!/[\s"$`]/.test(arg)) {
-		return arg;
+// Only use this for static command strings with no dynamic content.
+// This keeps fixed package manager commands compatible with Windows shells.
+function runShell(command) {
+	try {
+		childProcess.execSync(command, { stdio: 'inherit' });
+		return false;
+	} catch (e) {
+		return true;
 	}
-
-	return `"${arg
-		.replace(/"/g, '\\"')
-		.replace(/\$/g, '\\$')
-		.replace(/`/g, '\\`')
-	}"`;
 }
 
-function runForFiles(cmd, files) {
+function runForFiles(file, baseArgs, files) {
 	if (files.length === 0) {
 		return false;
 	}
 
-	cmd += ' ';
-	for (const file of files) {
-		cmd += `${shellEscape(file)} `;
-	}
-
-	return run(cmd);
+	return run(file, [...baseArgs, ...files]);
 }
 
 function runESLintForFiles(files) {
@@ -69,11 +63,13 @@ function runESLintForFiles(files) {
 		return false;
 	}
 
-	return runForFiles('node ./node_modules/eslint/bin/eslint --quiet --format=unix', files);
+	// Staged filenames are untrusted input, so this must avoid shell execution.
+	return runForFiles('node', ['./node_modules/eslint/bin/eslint', '--quiet', '--format=unix'], files);
 }
 
 function runMarkdownLintForFiles(mdFiles) {
-	return runForFiles('node ./node_modules/markdownlint-cli/markdownlint.js', mdFiles);
+	// Staged filenames are untrusted input, so this must avoid shell execution.
+	return runForFiles('node', ['./node_modules/markdownlint-cli/markdownlint.js'], mdFiles);
 }
 
 function filterByExt(files, ext) {
@@ -92,7 +88,7 @@ function lintFiles(files) {
 	const tsFiles = filterByExt(files, '.ts');
 	const tsxFiles = filterByExt(files, '.tsx');
 	if (tsFiles.length !== 0 || tsxFiles.length !== 0) {
-		hasErrors = run('npm run tsc-verify') || hasErrors;
+		hasErrors = runShell('pnpm tsc-verify') || hasErrors;
 		hasErrors = runESLintForFiles(tsFiles) || hasErrors;
 		hasErrors = runESLintForFiles(tsxFiles) || hasErrors;
 	}
@@ -103,7 +99,7 @@ function lintFiles(files) {
 		// yeah, eslint might check code inside markdown files
 		hasErrors = runESLintForFiles(mdFiles) || hasErrors;
 		hasErrors = runMarkdownLintForFiles(mdFiles) || hasErrors;
-		hasErrors = run('node scripts/check-markdown-links.js') || hasErrors;
+		hasErrors = run('node', ['scripts/check-markdown-links.js']) || hasErrors;
 	}
 
 	// markdown react
@@ -128,6 +124,4 @@ ${noColor}`);
 	}
 }
 
-if (require.main === module) {
-	main();
-}
+main();

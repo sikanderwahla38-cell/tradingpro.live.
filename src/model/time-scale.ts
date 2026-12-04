@@ -13,9 +13,9 @@ import { LocalizationOptions } from './localization-options';
 import { areRangesEqual, RangeImpl } from './range-impl';
 import { TickMark, TickMarks } from './tick-marks';
 import {
+	IRange,
 	Logical,
 	LogicalRange,
-	Range,
 	SeriesItemsIndexesRange,
 	TickMarkWeightValue,
 	TimedValue,
@@ -68,6 +68,14 @@ export interface HorzScaleOptions {
 	rightOffset: number;
 
 	/**
+	 * The margin space in pixels from the right side of the chart.
+	 * This option has priority over `rightOffset`.
+	 *
+	 * @defaultValue `undefined`
+	 */
+	rightOffsetPixels?: number;
+
+	/**
 	 * The space between bars in pixels.
 	 *
 	 * @defaultValue `6`
@@ -80,6 +88,15 @@ export interface HorzScaleOptions {
 	 * @defaultValue `0.5`
 	 */
 	minBarSpacing: number;
+
+	/**
+	 * The maximum space between bars in pixels.
+	 *
+	 * Has no effect if value is set to `0`.
+	 *
+	 * @defaultValue `0`
+	 */
+	maxBarSpacing: number;
 
 	/**
 	 * Prevent scrolling to the left of the first bar.
@@ -202,6 +219,76 @@ export interface HorzScaleOptions {
 	 * @defaultValue true
 	 */
 	allowBoldLabels: boolean;
+
+	/**
+	 * Ignore time scale points containing only whitespace (for all series) when
+	 * drawing grid lines, tick marks, and snapping the crosshair to time scale points.
+	 *
+	 * For the yield curve chart type it defaults to `true`.
+	 *
+	 * @defaultValue false
+	 */
+	ignoreWhitespaceIndices: boolean;
+
+	/**
+	 * Enable data conflation for performance optimization when bar spacing is very small.
+	 * When enabled, multiple data points are automatically combined into single points
+	 * when they would be rendered in less than 0.5 pixels of screen space.
+	 * This significantly improves rendering performance for large datasets when zoomed out.
+	 *
+	 * @defaultValue false
+	 */
+	enableConflation: boolean;
+
+	/**
+	 * Smoothing factor for conflation thresholds. Controls how aggressively conflation is applied.
+	 * This can be used to create smoother-looking charts, especially useful for sparklines and small charts.
+	 *
+	 * - 1.0 = conflate only when display can't show detail (default, performance-focused)
+	 * - 2.0 = conflate at 2x the display threshold (moderate smoothing)
+	 * - 4.0 = conflate at 4x the display threshold (strong smoothing)
+	 * - 8.0+ = very aggressive smoothing for very small charts
+	 *
+	 * Higher values result in fewer data points being displayed, creating smoother but less detailed charts.
+	 * This is particularly useful for sparklines and small charts where smooth appearance is prioritized over showing every data point.
+	 *
+	 * Note: Should be used with continuous series types (line, area, baseline) for best visual results.
+	 * Candlestick and bar series may look less natural with high smoothing factors.
+	 *
+	 * @defaultValue 1.0
+	 */
+	conflationThresholdFactor?: number;
+
+	/**
+	 * Precompute conflation chunks for common levels right after data load.
+	 * When enabled, the system will precompute conflation data in the background,
+	 * which improves performance when zooming out but increases initial load time
+	 * and memory usage.
+	 *
+	 * Performance impact:
+	 * - Initial load: +100-500ms depending on dataset size
+	 * - Memory usage: +20-50% of original dataset size
+	 * - Zoom performance: Significant improvement (10-100x faster)
+	 *
+	 * Recommended for: Large datasets (\>10K points) on machines with sufficient memory
+	 * @defaultValue false
+	 */
+	precomputeConflationOnInit: boolean;
+
+	/**
+	 * Priority used for background precompute tasks when the Prioritized Task Scheduling API is available.
+	 *
+	 * Options:
+	 * - 'background': Lowest priority, tasks run only when the browser is idle
+	 * - 'user-visible': Medium priority, tasks run when they might affect visible content
+	 * - 'user-blocking': Highest priority, tasks run immediately and may block user interaction
+	 *
+	 * Recommendation: Use 'background' for most cases to avoid impacting user experience.
+	 * Only use higher priorities if conflation is critical for your application's functionality.
+	 * @defaultValue 'background'
+	 */
+	precomputeConflationPriority: 'background' | 'user-visible' | 'user-blocking';
+
 }
 
 export interface ITimeScale {
@@ -216,6 +303,7 @@ export interface ITimeScale {
 
 	barSpacing(): number;
 	rightOffset(): number;
+	kineticScrollPosition(): number;
 
 	indexesToCoordinates<T extends TimedValue>(points: T[], visibleRange?: SeriesItemsIndexesRange): void;
 	indexToTimeScalePoint(index: TimePointIndex): TimeScalePoint | null;
@@ -223,6 +311,10 @@ export interface ITimeScale {
 	coordinateToIndex(x: Coordinate): TimePointIndex;
 
 	options(): Readonly<HorzScaleOptions>;
+
+	recalculateIndicesWithData(): void;
+	conflationFactor(): number;
+	possibleConflationFactors(): number[];
 }
 
 export class TimeScale<HorzScaleItem> implements ITimeScale {
@@ -248,9 +340,15 @@ export class TimeScale<HorzScaleItem> implements ITimeScale {
 
 	private readonly _optionsApplied: Delegate = new Delegate();
 	private _commonTransitionStartState: TransitionState | null = null;
+	private _appendCompensation: number = 0;
 	private _timeMarksCache: TimeMark[] | null = null;
 
+	private _indicesWithData: Map<TimePointIndex, boolean> = new Map();
+	private _indicesWithDataUpdateId: number = -1;
+
 	private _labels: TimeMark[] = [];
+
+	private _conflationFactor: number = 1;
 
 	private readonly _horzScaleBehavior: IHorzScaleBehavior<HorzScaleItem>;
 
@@ -260,12 +358,15 @@ export class TimeScale<HorzScaleItem> implements ITimeScale {
 		this._rightOffset = options.rightOffset;
 		this._barSpacing = options.barSpacing;
 		this._model = model;
+		this._checkRightOffsetPixels(options);
 
 		this._horzScaleBehavior = horzScaleBehavior;
 
 		this._updateDateTimeFormatter();
 
 		this._tickMarks.setUniformDistribution(options.uniformDistribution);
+		this._updateConflationFactor();
+		this.recalculateIndicesWithData();
 	}
 
 	public options(): Readonly<HorzScaleOptions> {
@@ -279,7 +380,7 @@ export class TimeScale<HorzScaleItem> implements ITimeScale {
 		this._updateDateTimeFormatter();
 	}
 
-	public applyOptions(options: DeepPartial<HorzScaleOptions>, localizationOptions?: DeepPartial<LocalizationOptions<HorzScaleItem>>): void {
+	public applyOptions(options: DeepPartial<HorzScaleOptions>): void {
 		merge(this._options, options);
 
 		if (this._options.fixLeftEdge) {
@@ -299,15 +400,24 @@ export class TimeScale<HorzScaleItem> implements ITimeScale {
 		if (options.rightOffset !== undefined) {
 			this._model.setRightOffset(options.rightOffset);
 		}
+		this._checkRightOffsetPixels(options);
 
-		if (options.minBarSpacing !== undefined) {
-			// yes, if we apply min bar spacing then we need to correct bar spacing
+		if (options.minBarSpacing !== undefined || options.maxBarSpacing !== undefined) {
+			// yes, if we apply bar spacing constrains then we need to correct bar spacing
 			// the easiest way is to apply it once again
 			this._model.setBarSpacing(options.barSpacing ?? this._barSpacing);
 		}
 
+		if (options.ignoreWhitespaceIndices !== undefined && options.ignoreWhitespaceIndices !== this._options.ignoreWhitespaceIndices) {
+			this.recalculateIndicesWithData();
+		}
+
 		this._invalidateTickMarks();
 		this._updateDateTimeFormatter();
+		// Recompute conflation factor when options that may affect it change
+		if (options.enableConflation !== undefined || options.conflationThresholdFactor !== undefined) {
+			this._updateConflationFactor();
+		}
 		this._optionsApplied.fire();
 	}
 
@@ -385,7 +495,7 @@ export class TimeScale<HorzScaleItem> implements ITimeScale {
 		};
 	}
 
-	public logicalRangeForTimeRange(range: Range<InternalHorzScaleItem>): LogicalRange {
+	public logicalRangeForTimeRange(range: IRange<InternalHorzScaleItem>): LogicalRange {
 		return {
 			from: ensureNotNull(this.timeToIndex(range.from, true)) as number as Logical,
 			to: ensureNotNull(this.timeToIndex(range.to, true)) as number as Logical,
@@ -464,8 +574,16 @@ export class TimeScale<HorzScaleItem> implements ITimeScale {
 		}
 	}
 
-	public coordinateToIndex(x: Coordinate): TimePointIndex {
-		return Math.ceil(this._coordinateToFloatIndex(x)) as TimePointIndex;
+	public coordinateToIndex(x: Coordinate, considerIgnoreWhitespace?: boolean): TimePointIndex {
+		const index = Math.ceil(this._coordinateToFloatIndex(x)) as TimePointIndex;
+		if (
+			!considerIgnoreWhitespace ||
+			!this._options.ignoreWhitespaceIndices ||
+			this._shouldConsiderIndex(index)
+		) {
+			return index;
+		}
+		return this._findNearestIndexWithData(index);
 	}
 
 	public setRightOffset(offset: number): void {
@@ -476,12 +594,44 @@ export class TimeScale<HorzScaleItem> implements ITimeScale {
 		this._model.lightUpdate();
 	}
 
+	/**
+	 * Shifts the right offset to compensate for bars being appended or replace to the right
+	 * so that the visible range stays in place.
+	 */
+	public shiftRightOffset(delta: number): void {
+		if (this._commonTransitionStartState !== null) {
+			this._commonTransitionStartState.rightOffset -= delta;
+		}
+
+		const rightOffsetBefore = this._rightOffset;
+		this.setRightOffset(rightOffsetBefore - delta);
+		this._appendCompensation += rightOffsetBefore - this._rightOffset;
+	}
+
+	/**
+	 * The right offset plus every compensation applied by {@link shiftRightOffset}.
+	 * Unlike `rightOffset()` it does not change when bars appended during a drag are compensated,
+	 * and unlike `baseIndex() + rightOffset()` it does not change when older bars are prepended
+	 * or when the visible range is shifted for a new bar, so it only moves when the view itself moves.
+	 * Used to sample the velocity of a scroll gesture for kinetic scrolling.
+	 */
+	public kineticScrollPosition(): number {
+		return this._rightOffset + this._appendCompensation;
+	}
+
 	public barSpacing(): number {
 		return this._barSpacing;
 	}
 
 	public setBarSpacing(newBarSpacing: number): void {
+		const oldBarSpacing = this._barSpacing;
 		this._setBarSpacing(newBarSpacing);
+		if (this._options.rightOffsetPixels !== undefined && oldBarSpacing !== 0) {
+			// when in pixel mode, zooming should keep the pixel offset, so we need to
+			// recalculate the bar offset.
+			const newRightOffset = this._rightOffset * oldBarSpacing / this._barSpacing;
+			this._rightOffset = newRightOffset;
+		}
 
 		// do not allow scroll out of visible bars
 		this._correctOffset();
@@ -505,7 +655,7 @@ export class TimeScale<HorzScaleItem> implements ITimeScale {
 		}
 
 		const spacing = this._barSpacing;
-		const fontSize = this._model.options().layout.fontSize;
+		const fontSize = this._model.options()['layout'].fontSize;
 
 		const pixelsPer8Characters = (fontSize + 4) * 5;
 		const pixelsPerCharacter = pixelsPer8Characters / defaultTickMarkMaxCharacterLength;
@@ -517,7 +667,13 @@ export class TimeScale<HorzScaleItem> implements ITimeScale {
 		const firstBar = Math.max(visibleBars.left(), visibleBars.left() - indexPerLabel);
 		const lastBar = Math.max(visibleBars.right(), visibleBars.right() - indexPerLabel);
 
-		const items = this._tickMarks.build(spacing, maxLabelWidth);
+		const items = this._tickMarks.build(
+			spacing,
+			maxLabelWidth,
+			this._options.ignoreWhitespaceIndices,
+			this._indicesWithData,
+			this._indicesWithDataUpdateId
+		);
 
 		// according to indexPerLabel value this value means "earliest index which _might be_ used as the second label on time scale"
 		const earliestIndexOfSecondLabel = (this._firstIndex() as number) + indexPerLabel;
@@ -574,7 +730,14 @@ export class TimeScale<HorzScaleItem> implements ITimeScale {
 		this._visibleRangeInvalidated = true;
 
 		this.setBarSpacing(this._options.barSpacing);
-		this.setRightOffset(this._options.rightOffset);
+
+		let newOffset: number;
+		if (this._options.rightOffsetPixels !== undefined) {
+			newOffset = this._options.rightOffsetPixels / this.barSpacing();
+		} else {
+			newOffset = this._options.rightOffset;
+		}
+		this.setRightOffset(newOffset);
 	}
 
 	public setBaseIndex(baseIndex: TimePointIndex | null): void {
@@ -698,15 +861,22 @@ export class TimeScale<HorzScaleItem> implements ITimeScale {
 			throw new RangeError('animationDuration (optional) must be finite positive number');
 		}
 
-		const source = this._rightOffset;
+		let source = this._rightOffset;
 		const animationStart = performance.now();
 
 		this._model.setTimeScaleAnimation({
 			finished: (time: number) => (time - animationStart) / animationDuration >= 1,
 			getPosition: (time: number) => {
-				const animationProgress = (time - animationStart) / animationDuration;
+				// the first frame's timestamp can be earlier than the animation start, so don't move backwards
+				const animationProgress = Math.max(0, (time - animationStart) / animationDuration);
 				const finishAnimation = animationProgress >= 1;
 				return finishAnimation ? offset : source + (offset - source) * animationProgress;
+			},
+			shift: (delta: number) => {
+				const progress = (performance.now() - animationStart) / animationDuration;
+				if (progress < 1) {
+					source -= delta / (1 - progress);
+				}
 			},
 		});
 	}
@@ -739,10 +909,16 @@ export class TimeScale<HorzScaleItem> implements ITimeScale {
 		return this._baseIndexOrNull || 0 as TimePointIndex;
 	}
 
-	public setVisibleRange(range: RangeImpl<TimePointIndex>): void {
+	public setVisibleRange(range: RangeImpl<TimePointIndex>, applyDefaultOffset?: boolean): void {
 		const length = range.count();
-		this._setBarSpacing(this._width / length);
+		const pixelOffset = (applyDefaultOffset && this._options.rightOffsetPixels) || 0;
+		this._setBarSpacing((this._width - pixelOffset) / length);
 		this._rightOffset = range.right() - this.baseIndex();
+		if (applyDefaultOffset) {
+			this._rightOffset = pixelOffset
+				? pixelOffset / this.barSpacing()
+				: this._options.rightOffset;
+		}
 		this._correctOffset();
 		this._visibleRangeInvalidated = true;
 		this._model.recalculateAllPanes();
@@ -756,7 +932,10 @@ export class TimeScale<HorzScaleItem> implements ITimeScale {
 			return;
 		}
 
-		this.setVisibleRange(new RangeImpl(first, last + this._options.rightOffset as TimePointIndex));
+		// If we are not using rightOffsetPixels then we should include the user defined rightOffset
+		// in the Range so that the bar scaling considers the space required for the offset.
+		const rightOffsetBars = (!this._options.rightOffsetPixels && this._options.rightOffset) || 0;
+		this.setVisibleRange(new RangeImpl(first, last + rightOffsetBars as TimePointIndex), true);
 	}
 
 	public setLogicalRange(range: LogicalRange): void {
@@ -768,15 +947,68 @@ export class TimeScale<HorzScaleItem> implements ITimeScale {
 	}
 
 	public formatDateTime(timeScalePoint: TimeScalePoint): string {
-		if (this._localizationOptions.timeFormatter !== undefined) {
+		if (this._localizationOptions.timeFormatter != null) {
 			return this._localizationOptions.timeFormatter(timeScalePoint.originalTime as HorzScaleItem);
 		}
 
 		return this._horzScaleBehavior.formatHorzItem(timeScalePoint.time);
 	}
 
+	public recalculateIndicesWithData(): void {
+		if (!this._options.ignoreWhitespaceIndices) {
+			return;
+		}
+		this._indicesWithData.clear();
+		const series = this._model.serieses();
+		for (const s of series) {
+			for (const index of s.fulfilledIndices()) {
+				this._indicesWithData.set(index, true);
+			}
+		}
+		this._indicesWithDataUpdateId++;
+	}
+
+	/**
+	 * Returns the current data conflation factor.
+	 * Factor \> 1 means data points should be conflated for performance.
+	 */
+	public conflationFactor(): number {
+		return this._conflationFactor;
+	}
+
+	/**
+	 * Provides an array of possible conflations factors based on the current
+	 * minBarSpacing setting for the chart.
+	 * @returns Arrays of conflation factors (number of bars to merge)
+	 */
+	public possibleConflationFactors(): number[] {
+		const devicePixelRatio = window.devicePixelRatio || 1;
+		const conflationThreshold = 1.0 / devicePixelRatio;
+		const minBarSpacing = this._options.minBarSpacing;
+
+		if (minBarSpacing >= conflationThreshold) {
+			return [1];
+		}
+
+		// Return all power-of-2 conflation levels that might be used
+		const factors = [1];
+		let currentLevel = 2;
+		const maxLevel = 512;
+
+		while (currentLevel <= maxLevel) {
+			const levelThreshold = conflationThreshold / currentLevel;
+			if (minBarSpacing < levelThreshold) {
+				factors.push(currentLevel);
+			}
+			currentLevel *= 2;
+		}
+
+		return factors;
+	}
+
 	private _isAllScalingAndScrollingDisabled(): boolean {
-		const { handleScroll, handleScale } = this._model.options();
+		const handleScroll = this._model.options()['handleScroll'];
+		const handleScale = this._model.options()['handleScale'];
 		return !handleScroll.horzTouchDrag
 			&& !handleScroll.mouseWheel
 			&& !handleScroll.pressedMouseMove
@@ -818,6 +1050,7 @@ export class TimeScale<HorzScaleItem> implements ITimeScale {
 		if (oldBarSpacing !== this._barSpacing) {
 			this._visibleRangeInvalidated = true;
 			this._resetTimeMarksCache();
+			this._updateConflationFactor();
 		}
 	}
 
@@ -843,20 +1076,20 @@ export class TimeScale<HorzScaleItem> implements ITimeScale {
 	}
 
 	private _correctBarSpacing(): void {
-		const minBarSpacing = this._minBarSpacing();
-
-		if (this._barSpacing < minBarSpacing) {
-			this._barSpacing = minBarSpacing;
+		const barSpacing = clamp(this._barSpacing, this._minBarSpacing(), this._maxBarSpacing());
+		if (this._barSpacing !== barSpacing) {
+			this._barSpacing = barSpacing;
 			this._visibleRangeInvalidated = true;
 		}
+	}
 
-		if (this._width !== 0) {
-			// make sure that this (1 / Constants.MinVisibleBarsCount) >= coeff in max bar spacing (it's 0.5 here)
-			const maxBarSpacing = this._width * 0.5;
-			if (this._barSpacing > maxBarSpacing) {
-				this._barSpacing = maxBarSpacing;
-				this._visibleRangeInvalidated = true;
-			}
+	private _maxBarSpacing(): number {
+		if (this._options.maxBarSpacing > 0) {
+			// option takes precedance
+			return this._options.maxBarSpacing;
+		} else {
+			// half of the width is default value for maximum bar spacing
+			return this._width * 0.5;
 		}
 	}
 
@@ -870,19 +1103,46 @@ export class TimeScale<HorzScaleItem> implements ITimeScale {
 		return this._options.minBarSpacing;
 	}
 
+	/**
+	 * Updates the conflation factor based on current bar spacing using DPR-aware power-of-2 calculation with optional smoothing factor.
+	 * The smoothing factor allows intentional over-conflation for smoother appearance in small charts and sparklines.
+	 */
+	private _updateConflationFactor(): void {
+		if (!this._options.enableConflation) {
+			this._conflationFactor = 1;
+			return;
+		}
+
+		// Use DPR-aware threshold calculation with smoothing factor
+		const devicePixelRatio = window.devicePixelRatio || 1;
+		const smoothingFactor = this._options.conflationThresholdFactor ?? 1;
+		const adjustedThreshold = (1.0 / devicePixelRatio) * smoothingFactor;
+
+		if (this._barSpacing >= adjustedThreshold) {
+			this._conflationFactor = 1;
+			return;
+		}
+
+		// Calculate conflation level as power of 2
+		const ratio = adjustedThreshold / this._barSpacing;
+		const conflationLevel = Math.pow(2, Math.floor(Math.log2(ratio)));
+
+		// Ensure we don't exceed maximum conflation level (512)
+		this._conflationFactor = Math.min(conflationLevel, 512);
+	}
+
 	private _correctOffset(): void {
+		// block scrolling of to past
+		const minRightOffset = this._minRightOffset();
+		if (minRightOffset !== null && this._rightOffset < minRightOffset) {
+			this._rightOffset = minRightOffset;
+			this._visibleRangeInvalidated = true;
+		}
+
 		// block scrolling of to future
 		const maxRightOffset = this._maxRightOffset();
 		if (this._rightOffset > maxRightOffset) {
 			this._rightOffset = maxRightOffset;
-			this._visibleRangeInvalidated = true;
-		}
-
-		// block scrolling of to past
-		const minRightOffset = this._minRightOffset();
-
-		if (minRightOffset !== null && this._rightOffset < minRightOffset) {
-			this._rightOffset = minRightOffset;
 			this._visibleRangeInvalidated = true;
 		}
 	}
@@ -896,7 +1156,7 @@ export class TimeScale<HorzScaleItem> implements ITimeScale {
 
 		const barsEstimation = this._options.fixLeftEdge
 			? this._width / this._barSpacing
-			: Math.min(Constants.MinVisibleBarsCount, this._points.length);
+			: Math.min(Constants.MinVisibleBarsCount, this._points.length, this._width / this._barSpacing);
 
 		return firstIndex - baseIndex - 1 + barsEstimation;
 	}
@@ -904,7 +1164,7 @@ export class TimeScale<HorzScaleItem> implements ITimeScale {
 	private _maxRightOffset(): number {
 		return this._options.fixRightEdge
 			? 0
-			: (this._width / this._barSpacing) - Math.min(Constants.MinVisibleBarsCount, this._points.length);
+			: (this._width / this._barSpacing) - Math.min(Constants.MinVisibleBarsCount, this._points.length, this._width / this._barSpacing);
 	}
 
 	private _saveCommonTransitionsStartState(): void {
@@ -994,5 +1254,51 @@ export class TimeScale<HorzScaleItem> implements ITimeScale {
 		this._correctOffset();
 
 		this._correctBarSpacing();
+	}
+
+	private _shouldConsiderIndex(index: TimePointIndex): boolean {
+		if (!this._options.ignoreWhitespaceIndices) {
+			return true;
+		}
+		return this._indicesWithData.get(index) || false;
+	}
+
+	private _findNearestIndexWithData(x: TimePointIndex): TimePointIndex {
+		const gen = testNearestIntegers(x);
+		const maxIndex = this._lastIndex();
+		while (maxIndex) {
+			const index = gen.next().value as TimePointIndex;
+			if (this._indicesWithData.get(index)) {
+				return index;
+			}
+			if (index < 0 || index > maxIndex) {
+				break;
+			}
+		}
+		return x; // fallback to original index
+	}
+
+	private _checkRightOffsetPixels(options: DeepPartial<HorzScaleOptions>): void {
+		if (options.rightOffsetPixels !== undefined) {
+			const newOffset = options.rightOffsetPixels / (options.barSpacing || this._barSpacing);
+			this._model.setRightOffset(newOffset);
+		}
+	}
+}
+
+function* testNearestIntegers(num: number): Generator<number, number, unknown> {
+	const rounded = Math.round(num);
+	const isRoundedDown = rounded < num;
+	let offset = 1;
+
+	while (true) {
+		if (isRoundedDown) {
+			yield rounded + offset;
+			yield rounded - offset;
+		} else {
+			yield rounded - offset;
+			yield rounded + offset;
+		}
+		offset++;
 	}
 }

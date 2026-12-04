@@ -1,13 +1,13 @@
 import { DeepPartial } from '../helpers/strict-type-checks';
 
 import { Coordinate } from '../model/coordinate';
-import { Logical, LogicalRange, Range } from '../model/time-data';
+import { IRange, Logical, LogicalRange, TimePointIndex } from '../model/time-data';
 import { HorzScaleOptions } from '../model/time-scale';
 
 /**
  * A custom function used to handle changes to the time scale's time range.
  */
-export type TimeRangeChangeEventHandler<HorzScaleItem> = (timeRange: Range<HorzScaleItem> | null) => void;
+export type TimeRangeChangeEventHandler<HorzScaleItem> = (timeRange: IRange<HorzScaleItem> | null) => void;
 /**
  * A custom function used to handle changes to the time scale's logical range.
  */
@@ -45,7 +45,7 @@ export interface ITimeScaleApi<HorzScaleItem> {
 	 *
 	 * @returns Visible range or null if the chart has no data at all.
 	 */
-	getVisibleRange(): Range<HorzScaleItem> | null;
+	getVisibleRange(): IRange<HorzScaleItem> | null;
 
 	/**
 	 * Sets visible range of data.
@@ -64,7 +64,7 @@ export interface ITimeScaleApi<HorzScaleItem> {
 	 * });
 	 * ```
 	 */
-	setVisibleRange(range: Range<HorzScaleItem>): void;
+	setVisibleRange(range: IRange<HorzScaleItem>): void;
 
 	/**
 	 * Returns the current visible [logical range](/time-scale.md#logical-range) of the chart as an object with the first and last time points of the logical range, or returns `null` if the chart has no data.
@@ -79,10 +79,10 @@ export interface ITimeScaleApi<HorzScaleItem> {
 	 * @param range - Target visible logical range of data.
 	 * @example
 	 * ```js
-	 * chart.timeScale().setVisibleLogicalRange({ from: 0, to: Date.now() / 1000 });
+	 * chart.timeScale().setVisibleLogicalRange({ from: 0, to: 10 });
 	 * ```
 	 */
-	setVisibleLogicalRange(range: Range<number>): void;
+	setVisibleLogicalRange(range: IRange<number>): void;
 
 	/**
 	 * Restores default zoom level and scroll position of the time scale.
@@ -111,6 +111,14 @@ export interface ITimeScaleApi<HorzScaleItem> {
 	coordinateToLogical(x: number): Logical | null;
 
 	/**
+	 * Converts time to index.
+	 *
+	 * @param time - Time needs to be converted
+	 * @returns Index of that time or `null` if no time found on time scale
+	 */
+	timeToIndex(time: HorzScaleItem, findNearest?: boolean): TimePointIndex | null;
+
+	/**
 	 * Converts a time to local x coordinate.
 	 *
 	 * @param time - Time needs to be converted
@@ -127,12 +135,25 @@ export interface ITimeScaleApi<HorzScaleItem> {
 	coordinateToTime(x: number): HorzScaleItem | null;
 
 	/**
-	 * Returns a width of the time scale.
+	 * Returns the width of the time scale.
+	 *
+	 * Returns `0` while the time scale is hidden (`timeScale.visible: false`).
+	 * Sizes are calculated during the next render, so after changing options
+	 * that affect the layout (for example toggling `timeScale.visible`) the
+	 * returned value may be out of date until the next animation frame.
+	 *
+	 * To get the width that the time scale occupies (or would occupy if it
+	 * were visible), use {@link IChartApiBase.paneSize} - the time scale
+	 * spans the full pane width when visible.
 	 */
 	width(): number;
 
 	/**
-	 * Returns a height of the time scale.
+	 * Returns the height of the time scale.
+	 *
+	 * Returns `0` while the time scale is hidden (`timeScale.visible: false`).
+	 * Like {@link width}, the value is updated during the next render after
+	 * a layout-affecting options change.
 	 */
 	height(): number;
 

@@ -4,16 +4,17 @@ import { BarPrice } from '../model/bar';
 import { Coordinate } from '../model/coordinate';
 import { SeriesDataItemTypeMap } from '../model/data-consumer';
 import { Time } from '../model/horz-scale-behavior-time/types';
+import { LastValueDataResult } from '../model/iseries';
 import { MismatchDirection } from '../model/plot-list';
 import { CreatePriceLineOptions } from '../model/price-line-options';
-import { SeriesMarker } from '../model/series-markers';
 import {
 	SeriesOptionsMap,
 	SeriesPartialOptionsMap,
 	SeriesType,
 } from '../model/series-options';
-import { Range } from '../model/time-data';
+import { IRange } from '../model/time-data';
 
+import { IPaneApi } from './ipane-api';
 import { IPriceLine } from './iprice-line';
 import { IPriceScaleApi } from './iprice-scale-api';
 import { ISeriesPrimitive } from './iseries-primitive-api';
@@ -33,18 +34,18 @@ export type DataChangedHandler = (scope: DataChangedScope) => void;
  */
 // actually range might be either exist or not
 // but to avoid hard-readable type let's say every part of range is optional
-export interface BarsInfo<HorzScaleItem> extends Partial<Range<HorzScaleItem>> {
+export interface BarsInfo<HorzScaleItem> extends Partial<IRange<HorzScaleItem>> {
 	/**
 	 * The number of bars before the start of the range.
-	 * Positive value means that there are some bars before (out of logical range from the left) the {@link Range.from} logical index in the series.
-	 * Negative value means that the first series' bar is inside the passed logical range, and between the first series' bar and the {@link Range.from} logical index are some bars.
+	 * Positive value means that there are some bars before (out of logical range from the left) the {@link IRange.from} logical index in the series.
+	 * Negative value means that the first series' bar is inside the passed logical range, and between the first series' bar and the {@link IRange.from} logical index are some bars.
 	 */
 	barsBefore: number;
 
 	/**
 	 * The number of bars after the end of the range.
-	 * Positive value in the `barsAfter` field means that there are some bars after (out of logical range from the right) the {@link Range.to} logical index in the series.
-	 * Negative value means that the last series' bar is inside the passed logical range, and between the last series' bar and the {@link Range.to} logical index are some bars.
+	 * Positive value in the `barsAfter` field means that there are some bars after (out of logical range from the right) the {@link IRange.to} logical index in the series.
+	 * Negative value means that the last series' bar is inside the passed logical range, and between the last series' bar and the {@link IRange.to} logical index are some bars.
 	 */
 	barsAfter: number;
 }
@@ -106,7 +107,7 @@ export interface ISeriesApi<
 	 * chart.timeScale().subscribeVisibleLogicalRangeChange(onVisibleLogicalRangeChanged);
 	 * ```
 	 */
-	barsInLogicalRange(range: Range<number>): BarsInfo<HorzScaleItem> | null;
+	barsInLogicalRange(range: IRange<number>): BarsInfo<HorzScaleItem> | null;
 
 	/**
 	 * Applies new options to the existing series
@@ -125,9 +126,18 @@ export interface ISeriesApi<
 	options(): Readonly<TOptions>;
 
 	/**
-	 * Returns interface of the price scale the series is currently attached
+	 * Returns the API interface for controlling the price scale that this series is currently attached to.
 	 *
-	 * @returns IPriceScaleApi object to control the price scale
+	 * @returns IPriceScaleApi An interface for controlling the price scale (axis component) currently used by this series
+	 *
+	 * @remarks
+	 * Important: The returned PriceScaleApi is bound to the specific price scale (by ID and pane) that the series
+	 * is using at the time this method is called. If you later move the series to a different pane or attach it
+	 * to a different price scale (e.g., from 'right' to 'left'), the previously returned PriceScaleApi will NOT
+	 * follow the series. It will continue to control the original price scale it was created for.
+	 *
+	 * To control the new price scale after moving a series, you must call this method again to get a fresh
+	 * PriceScaleApi instance for the current price scale.
 	 */
 	priceScale(): IPriceScaleApi;
 
@@ -157,6 +167,8 @@ export interface ISeriesApi<
 	 *
 	 * @param bar - A single data item to be added. Time of the new item must be greater or equal to the latest existing time point.
 	 * If the new item's time is equal to the last existing item's time, then the existing item is replaced with the new one.
+	 * @param historicalUpdate - If true, allows updating an existing data point that is not the latest bar. Default is false.
+	 * Updating older data using `historicalUpdate` will be slower than updating the most recent data point.
 	 * @example Updating line series data
 	 * ```js
 	 * lineSeries.update({
@@ -175,17 +187,34 @@ export interface ISeriesApi<
 	 * });
 	 * ```
 	 */
-	update(bar: TData): void;
+	update(bar: TData, historicalUpdate?: boolean): void;
+
+	/**
+	 * Removes one or more data items from the end of the series.
+	 *
+	 * @param count - The number of data items to remove.
+	 * @returns The removed data items.
+	 * @example Removing one data item from a series
+	 * ```js
+	 * const removedData = lineSeries.pop(1);
+	 * console.log(removedData);
+	 * ```
+	 */
+	pop(count: number): TData[];
 
 	/**
 	 * Returns a bar data by provided logical index.
 	 *
+	 * The returned item is a copy rebuilt from the series' internal data, so it is not the same object passed to `setData` or `update`.
+	 * For built-in series types it contains only the fields the series supports; any other fields are dropped.
+	 * Custom series return all fields of the original item.
+	 *
 	 * @param logicalIndex - Logical index
 	 * @param mismatchDirection - Search direction if no data found at provided logical index.
-	 * @returns Original data item provided via setData or update methods.
+	 * @returns The data item at the logical index, or `null` if there is none.
 	 * @example
 	 * ```js
-	 * const originalData = series.dataByIndex(10, LightweightCharts.MismatchDirection.NearestLeft);
+	 * const data = series.dataByIndex(10, LightweightCharts.MismatchDirection.NearestLeft);
 	 * ```
 	 */
 	dataByIndex(logicalIndex: number, mismatchDirection?: MismatchDirection): TData | null;
@@ -193,10 +222,14 @@ export interface ISeriesApi<
 	/**
 	 * Returns all the bar data for the series.
 	 *
-	 * @returns Original data items provided via setData or update methods.
+	 * The returned items are copies rebuilt from the series' internal data, not the objects passed to `setData` or `update`.
+	 * Whitespace items are excluded. For built-in series types each item contains only the fields the series supports;
+	 * any other fields are dropped. Custom series return all fields of the original items.
+	 *
+	 * @returns Data items of the series, excluding whitespace items.
 	 * @example
 	 * ```js
-	 * const originalData = series.data();
+	 * const data = series.data();
 	 * ```
 	 */
 	data(): readonly TData[];
@@ -230,53 +263,6 @@ export interface ISeriesApi<
 	unsubscribeDataChanged(handler: DataChangedHandler): void;
 
 	/**
-	 * Allows to set/replace all existing series markers with new ones.
-	 *
-	 * @param data - An array of series markers. This array should be sorted by time. Several markers with same time are allowed.
-	 * @example
-	 * ```js
-	 * series.setMarkers([
-	 *     {
-	 *         time: '2019-04-09',
-	 *         position: 'aboveBar',
-	 *         color: 'black',
-	 *         shape: 'arrowDown',
-	 *     },
-	 *     {
-	 *         time: '2019-05-31',
-	 *         position: 'belowBar',
-	 *         color: 'red',
-	 *         shape: 'arrowUp',
-	 *         id: 'id3',
-	 *     },
-	 *     {
-	 *         time: '2019-05-31',
-	 *         position: 'belowBar',
-	 *         color: 'orange',
-	 *         shape: 'arrowUp',
-	 *         id: 'id4',
-	 *         text: 'example',
-	 *         size: 2,
-	 *     },
-	 * ]);
-	 *
-	 * chart.subscribeCrosshairMove(param => {
-	 *     console.log(param.hoveredObjectId);
-	 * });
-	 *
-	 * chart.subscribeClick(param => {
-	 *     console.log(param.hoveredObjectId);
-	 * });
-	 * ```
-	 */
-	setMarkers(data: SeriesMarker<HorzScaleItem>[]): void;
-
-	/**
-	 * Returns an array of series markers.
-	 */
-	markers(): SeriesMarker<HorzScaleItem>[];
-
-	/**
 	 * Creates a new price line
 	 *
 	 * @param options - Any subset of options, however `price` is required.
@@ -307,19 +293,40 @@ export interface ISeriesApi<
 	removePriceLine(line: IPriceLine): void;
 
 	/**
+	 * Returns an array of price lines.
+	 */
+	priceLines(): IPriceLine[];
+
+	/**
 	 * Return current series type.
 	 *
 	 * @returns Type of the series.
 	 * @example
 	 * ```js
-	 * const lineSeries = chart.addLineSeries();
+	 * const lineSeries = chart.addSeries(LineSeries);
 	 * console.log(lineSeries.seriesType()); // "Line"
 	 *
-	 * const candlestickSeries = chart.addCandlestickSeries();
+	 * const candlestickSeries = chart.addSeries(CandlestickSeries);
 	 * console.log(candlestickSeries.seriesType()); // "Candlestick"
 	 * ```
 	 */
 	seriesType(): TSeriesType;
+
+	/**
+	 * Return the last value data of the series.
+	 *
+	 * @param globalLast - If false, get the last value in the current visible range. Otherwise, fetch the absolute last value
+	 * @returns The last value data of the series.
+	 * @example
+	 * ```js
+	 * const lineSeries = chart.addSeries(LineSeries);
+	 * console.log(lineSeries.lastValueData(true)); // { noData: false, price: 24.11, color: '#000000' }
+	 *
+	 * const candlestickSeries = chart.addSeries(CandlestickSeries);
+	 * console.log(candlestickSeries.lastValueData(false)); // { noData: false, price: 145.72, color: '#000000' }
+	 * ```
+	 */
+	lastValueData(globalLast: boolean): LastValueDataResult;
 
 	/**
 	 * Attaches additional drawing primitive to the series
@@ -335,4 +342,39 @@ export interface ISeriesApi<
 	 * Does nothing if specified primitive was not attached
 	 */
 	detachPrimitive(primitive: ISeriesPrimitive<HorzScaleItem>): void;
+
+	/**
+	 * Move the series to another pane.
+	 *
+	 * If the pane with the specified index does not exist, the pane will be created.
+	 *
+	 * @param paneIndex - The index of the pane. Should be a number between 0 and the total number of panes.
+	 */
+	moveToPane(paneIndex: number): void;
+
+	/**
+	 * Gets the zero-based index of this series within the list of all series on the current pane.
+	 *
+	 * @returns The current index of the series in the pane's series collection.
+	 */
+	seriesOrder(): number;
+
+	/**
+	 * Sets the zero-based index of this series within the pane's series collection, thereby adjusting its rendering order.
+	 *
+	 * Note:
+	 * - The chart may automatically recalculate this index after operations such as removing other series or moving this series to a different pane.
+	 * - If the provided index is less than 0, equal to, or greater than the number of series, it will be clamped to a valid range.
+	 * - Price scales derive their formatters from the series with the lowest index; changing the order may affect the price scale's formatting
+	 *
+	 * @param order - The desired zero-based index to set for this series within the pane.
+	 */
+	setSeriesOrder(order: number): void;
+
+	/**
+	 * Returns the pane to which the series is currently attached.
+	 *
+	 * @returns Pane API object to control the pane
+	 */
+	getPane(): IPaneApi<HorzScaleItem>;
 }

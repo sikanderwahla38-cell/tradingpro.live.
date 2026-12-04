@@ -9,11 +9,416 @@ keywords:
     - charting
     - html5 charts
     - financial charting library
-sidebar_position: 8
+sidebar_position: 9
+toc_min_heading_level: 2
+toc_max_heading_level: 2
 ---
 
 <!-- markdownlint-disable no-emphasis-as-heading -->
 <!-- ^ using emphasis as headings so we don't have duplicate headers -->
+## 5.3.0
+
+**Enhancements**
+
+- Added `hitTestTolerance` option to `PriceLineOptions`, which controls how many pixels beyond a price line's stroke still count as a hit when hovering. This was previously fixed at 7px, so closely stacked price lines could register hovers for their neighbours. The default stays at `7`, matching the previous behaviour, and the name matches the series-level `hitTestTolerance` option. (PR [#2081](https://github.com/tradingview/lightweight-charts/pull/2081), fixes [#1610](https://github.com/tradingview/lightweight-charts/issues/1610), contributed by [@sahil-tandon](https://github.com/sahil-tandon))
+- Improved curved line rendering (`LineType.Curved`) by replacing the Catmull-Rom interpolation with the Fritsch-Carlson monotone algorithm. The curve no longer overshoots the values of neighbouring points, so flat sections stay flat without spikes. Curved lines will look slightly different from previous versions. (PR [#2108](https://github.com/tradingview/lightweight-charts/pull/2108), fixes [#1680](https://github.com/tradingview/lightweight-charts/issues/1680), contributed by [@edew](https://github.com/edew))
+
+**Bug Fixes**
+
+- Business day strings must now be in the zero-padded `YYYY-MM-DD` format in all builds. The production build previously skipped the format check that the development build performs, and the browser parsed strings such as `'2024-1-5'`, `'2024/01/05'` or `'Jan 5 2024'` as local time. For users in timezones ahead of UTC, these points were plotted one day early. Such strings now throw an error in all builds, as they already did in development builds. If your data uses these formats, zero-pad it to `'YYYY-MM-DD'` or pass a `BusinessDay` object (`{ year, month, day }`) instead. (PR [#2189](https://github.com/tradingview/lightweight-charts/pull/2189))
+- Fixed `series.update(item, true)` (historical update) overwriting the next bar when the series had no bar at the target time, for example when that time was a whitespace item or only existed because another series had a bar there. The new bar is now inserted at the target time, and a whitespace update at such a time no longer removes the next bar. (PR [#2194](https://github.com/tradingview/lightweight-charts/pull/2194))
+- Fixed the time scale jumping when new bars are added while the user is dragging the chart. (PR [#2157](https://github.com/tradingview/lightweight-charts/pull/2157), fixes [#1521](https://github.com/tradingview/lightweight-charts/issues/1521))
+- Fixed animated time scale scrolls (`scrollToRealTime()`, `scrollToPosition(x, true)`) stopping one frame short of their target. The final position varied between runs and, if the first animation frame arrived after the whole duration (for example in a background tab), the view didn't move at all. Kinetic scrolling had the same final-frame skip. (PR [#2174](https://github.com/tradingview/lightweight-charts/pull/2174))
+- Fixed `setVisibleLogicalRange()` and `setVisibleRange()` collapsing the requested range when zoomed in to fewer bars than the minimum visible bars count (only possible with an increased `maxBarSpacing`). (PR [#2155](https://github.com/tradingview/lightweight-charts/pull/2155), fixes [#1924](https://github.com/tradingview/lightweight-charts/issues/1924), contributed by [@komagic](https://github.com/komagic))
+- Fixed the chart becoming empty, with `getVisibleLogicalRange()` returning `null`. This happened when `setData()` was called twice with identical times on the only series, and then a second series was added and `setData()` was called again. (PR [#2158](https://github.com/tradingview/lightweight-charts/pull/2158), fixes [#2154](https://github.com/tradingview/lightweight-charts/issues/2154), contributed by [@YodHeVauHe](https://github.com/YodHeVauHe))
+- Fixed a series not being drawn when all of its visible values were equal and very large (around `1e15` and above). The range extension used to keep the price scale usable was smaller than the floating-point spacing at that magnitude, so the range stayed empty. (PR [#2192](https://github.com/tradingview/lightweight-charts/pull/2192), fixes [#1650](https://github.com/tradingview/lightweight-charts/issues/1650), contributed by [@hakarrr](https://github.com/hakarrr))
+- Fixed custom localization formatters (`priceFormatter`, `percentageFormatter`, `timeFormatter`, and the tick mark formatters) not being removed when set back to `undefined` via `applyOptions`. (PR [#2156](https://github.com/tradingview/lightweight-charts/pull/2156), fixes [#1909](https://github.com/tradingview/lightweight-charts/issues/1909))
+- Fixed an error when requesting `options()` of an overlay price scale that doesn't have any series yet. It now returns the options that the scale will be created with, based on the chart's `overlayPriceScales` option. (PR [#2152](https://github.com/tradingview/lightweight-charts/pull/2152), fixes [#1092](https://github.com/tradingview/lightweight-charts/issues/1092))
+- Fixed the default price formatter truncating prices instead of rounding them when `minMove` is `1` or greater. For example, with `{ precision: 0, minMove: 1 }`, `12.6` was displayed as `12` instead of `13`. (PR [#2176](https://github.com/tradingview/lightweight-charts/pull/2176), contributed by [@l3xxxy](https://github.com/l3xxxy))
+- Fixed the `precision` option being ignored for the `'percent'` price format. With the default precision, `12.345` was displayed as `12.1%` instead of `12.35%`, and `precision: 0` displayed `NaN%`. (PR [#2191](https://github.com/tradingview/lightweight-charts/pull/2191), contributed by [@wavebyrd](https://github.com/wavebyrd))
+- Fixed time scale labels during the hour skipped when daylight saving time starts. The default tick mark formatter showed these times an hour later for users in DST timezones, so neighbouring ticks could share a label and disagree with the crosshair label. (PR [#2175](https://github.com/tradingview/lightweight-charts/pull/2175), contributed by [@b84330808](https://github.com/b84330808))
+- Fixed panes, separators and the time axis adding up to more than the chart height at fractional device pixel ratios (such as 1.25 or 1.5), which caused the time axis to move by a pixel when a pane was added or removed. (PR [#2184](https://github.com/tradingview/lightweight-charts/pull/2184), contributed by [@Cujuju](https://github.com/Cujuju))
+- Fixed `precomputeConflationOnInit` never using `scheduler.postTask`, which meant `precomputeConflationPriority` had no effect. The production build was renaming the Prioritized Task Scheduling API properties. (PR [#2148](https://github.com/tradingview/lightweight-charts/pull/2148), fixes [#2146](https://github.com/tradingview/lightweight-charts/issues/2146))
+- Fixed a crash in environments where `navigator.userAgentData.brands` is undefined, such as some WebView and privacy-restricted browsers. (PR [#2058](https://github.com/tradingview/lightweight-charts/pull/2058), fixes [#2046](https://github.com/tradingview/lightweight-charts/issues/2046), contributed by [@Rossonero](https://github.com/Rossonero))
+- Fixed `createChart()` throwing when the options object contains its own `hasOwnProperty` key, for example options parsed from JSON. (PR [#2187](https://github.com/tradingview/lightweight-charts/pull/2187))
+- Fixed Area and Baseline series throwing an error on every redraw when given a fill colour that can't be parsed. Such colours are now drawn as transparent. (PR [#2171](https://github.com/tradingview/lightweight-charts/pull/2171), contributed by [@jeewanbhatta](https://github.com/jeewanbhatta))
+- The pane separator colour (`layout.panes.separatorColor`) is now applied as `background-color` instead of the `background` shorthand, so only colour values are accepted. (PR [#2170](https://github.com/tradingview/lightweight-charts/pull/2170), contributed by [@jeewanbhatta](https://github.com/jeewanbhatta))
+- Capped the whitespace generated by a yield curve chart's `minimumTimeRange` option at 100,000 points. Very large values previously froze the page while allocating memory. (PR [#2172](https://github.com/tradingview/lightweight-charts/pull/2172), contributed by [@jeewanbhatta](https://github.com/jeewanbhatta))
+- Fixed the descriptions of `ISeriesApi.data()` and `dataByIndex()`. The returned items are rebuilt from the series' internal data rather than being the original objects, `data()` doesn't include whitespace items, and built-in series types only keep the fields that they support. (PR [#2164](https://github.com/tradingview/lightweight-charts/pull/2164), fixes [#1649](https://github.com/tradingview/lightweight-charts/issues/1649))
+
+**Development**
+
+- Switched the repository to a pnpm workspace. (PR [#2114](https://github.com/tradingview/lightweight-charts/pull/2114))
+
+**Documentation Updates**
+
+- Added an [Examples](https://tradingview.github.io/lightweight-charts/examples) gallery with live demos and ready-to-copy code for series types, panes, markers, tooltips, real-time updates, and more.
+- Added a [Build with AI](https://tradingview.github.io/lightweight-charts/docs/ai) section that explains how to set up Agent Skills for AI coding assistants and use machine-readable docs such as `llms.txt` and per-page Markdown.
+- Added a [product comparison](https://tradingview.github.io/lightweight-charts/docs/product-comparison) article that helps choose between Lightweight Charts, Advanced Charts, Trading Platform, and Widgets, and maps Lightweight Charts APIs to their Advanced Charts equivalents.
+- Added a note on estimating the [number of visible bars](https://tradingview.github.io/lightweight-charts/docs/time-scale#number-of-visible-bars).
+- Removed outdated references to v4 methods.
+- Updated the iOS and Android wrapper articles.
+- Refreshed the community React wrapper links.
+
+**Contributors**
+
+We'd like to thank our external contributors for their valuable contributions to this release:
+
+- [@b84330808](https://github.com/b84330808)
+- [@Cujuju](https://github.com/Cujuju)
+- [@edew](https://github.com/edew)
+- [@hakarrr](https://github.com/hakarrr)
+- [@jeewanbhatta](https://github.com/jeewanbhatta)
+- [@komagic](https://github.com/komagic)
+- [@l3xxxy](https://github.com/l3xxxy)
+- [@Rossonero](https://github.com/Rossonero)
+- [@sahil-tandon](https://github.com/sahil-tandon)
+- [@ukorvl](https://github.com/ukorvl)
+- [@wavebyrd](https://github.com/wavebyrd)
+- [@YodHeVauHe](https://github.com/YodHeVauHe)
+
+[Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v5.2.1..v5.3.0).
+
+## 5.2.1
+
+**Enhancements**
+
+- Added an [Agent Skill](https://github.com/tradingview/lightweight-charts/blob/master/.github/skills/lightweight-charts/SKILL.md) to the repository, which teaches AI coding assistants how to work with Lightweight Charts™. The skill covers v5 API conventions, mental models, and common foot-guns related to time, scales, markers, plugins, and wrappers. See [AI coding assistants](https://tradingview.github.io/lightweight-charts/docs#ai-coding-assistants) for more details. (PR [#2088](https://github.com/tradingview/lightweight-charts/pull/2088))
+- Added "hovered area line lift" when `hoveredSeriesOnTop` is enabled. Hovering an Area or Baseline series now renders its stroke, point markers, and price lines on a top layer while the fill stays at its natural z-order. This keeps the line visible above overlapping series fills. (PR [#2090](https://github.com/tradingview/lightweight-charts/pull/2090))
+
+**Performance Improvements**
+
+- Improved crosshair and hover performance on charts which combine series markers with large datasets. The series markers pane view no longer clones the entire series dataset on every mouse move; the per-move cost is no longer proportional to the total number of data points. (PR [#2105](https://github.com/tradingview/lightweight-charts/pull/2105))
+
+**Bug Fixes**
+
+- Fixed `autoscaleInfoProvider` not being reset when explicitly set back to `undefined` via `applyOptions`, which caused autoscaling to permanently stop working once a custom provider had been used. (PR [#2098](https://github.com/tradingview/lightweight-charts/pull/2098), contributed by [@0007aadil](https://github.com/0007aadil))
+- Fixed arrow marker tips drifting away from the anchor price when the marker `size` is greater than `1`. The resolved marker size is no longer re-clamped to a 30px maximum within the renderer, so the drawn shape scales with `size` and remains aligned with the anchor price. This also fixes large circle and square markers being capped at 30px. Markers using the default size render identically to the previous version. (PR [#2100](https://github.com/tradingview/lightweight-charts/pull/2100))
+- Fixed a `Value is null` error which could be thrown when replacing the data of multiple series with shorter datasets while the crosshair was hovering over data. Affected series pane views are now invalidated before time scale changes are applied, so any synchronous recalculation rebuilds its items against the current row indices. (PR [#2110](https://github.com/tradingview/lightweight-charts/pull/2110), fixes [#2044](https://github.com/tradingview/lightweight-charts/issues/2044), contributed by [@anAirdrop](https://github.com/anAirdrop))
+- Fixed documentation examples (tutorials) which used `priceScale()` on the chart instance without specifying a price scale id. The id is required when calling `priceScale()` on the chart instance, unlike when calling it on `ISeriesApi`. (PR [#2102](https://github.com/tradingview/lightweight-charts/pull/2102))
+
+**Plugin & Indicator Examples**
+
+- Added a drop-in _Accessibility_ plugin which packages the keyboard navigation, ARIA markup, and screen-reader announcements covered in the accessibility tutorial into a single chart-level helper. (PR [#2095](https://github.com/tradingview/lightweight-charts/pull/2095))
+
+**Contributors**
+
+We'd like to thank our external contributors for their valuable contributions to this release:
+
+- [@0007aadil](https://github.com/0007aadil)
+- [@anAirdrop](https://github.com/anAirdrop)
+
+[Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v5.2.0..v5.2.1).
+
+## 5.2.0
+
+**Enhancements**
+
+- Added `hoveredSeriesOnTop` option (default: `true`) that renders the currently hovered series above other series in the same pane. (PR [#2076](https://github.com/tradingview/lightweight-charts/pull/2076))
+- Added series hit testing for built-in and custom series. Mouse event payloads now include `hoveredItem` and `hoveredTarget`, exposing the hovered series and associated object metadata. Built-in line-like, range-like, and composite renderers all support hit testing, while custom series can opt in via an optional `ICustomSeriesPaneRenderer.hitTest()` hook (a geometry-based fallback is used when the hook isn't provided). (PR [#2076](https://github.com/tradingview/lightweight-charts/pull/2076))
+- Added `defaultVisiblePriceScaleId` chart option to control which visible price scale (`'left'` or `'right'`) is preferred as the default when both are available. Defaults to `'right'`. (PR [#2079](https://github.com/tradingview/lightweight-charts/pull/2079))
+- Added `tickMarkDensity` option to price scale options, providing control over tick mark label density. A higher value results in more spacing between tick marks and fewer tick marks; a lower value results in less spacing and more tick marks. Defaults to `2.5`. (PR [#2050](https://github.com/tradingview/lightweight-charts/pull/2050))
+- Improved dashed and dotted line rendering so that the dash phase remains continuous when a series changes stroke color per data item. Previously, dash patterns would restart at each color boundary, producing visual discontinuities. (PR [#2067](https://github.com/tradingview/lightweight-charts/pull/2067))
+
+**Bug Fixes**
+
+- Fixed line series point markers not being drawn correctly when per-point colors change. (PR [#2064](https://github.com/tradingview/lightweight-charts/pull/2064), fixes [#2017](https://github.com/tradingview/lightweight-charts/issues/2017))
+- Fixed a visual bug where a pane's DOM element could persist on screen after removing the last series from that pane via `removeSeries()` when the series contained large values. (PR [#2063](https://github.com/tradingview/lightweight-charts/pull/2063))
+- Fixed visual jitter that occurred when charts with `autoSize` enabled were resized within dynamic containers. Resize behavior triggered by `ResizeObserver` now paints synchronously, avoiding the timing mismatch with container resize. (PR [#2055](https://github.com/tradingview/lightweight-charts/pull/2055), contributed by [@DarrenHaba](https://github.com/DarrenHaba))
+- Fixed the description of the `timeToIndex()` method. (PR [#2072](https://github.com/tradingview/lightweight-charts/pull/2072))
+
+**Development**
+
+- Added continuous preview releases from the `master` branch via [pkg.pr.new](https://pkg.pr.new). Each push to `master` now publishes a compact preview package, making it easier to test unreleased changes. See the README for installation instructions. (PR [#2053](https://github.com/tradingview/lightweight-charts/pull/2053))
+
+**Contributors**
+
+We'd like to thank our external contributors for their valuable contributions to this release:
+
+- [@DarrenHaba](https://github.com/DarrenHaba)
+
+[Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v5.1.0..v5.2.0).
+
+## 5.1.0
+
+Version 5.1.0 introduces **data conflation**, a powerful performance optimization feature designed for charts with very large datasets. For most use cases with typical dataset sizes, this feature will operate transparently in the background. However, if you're working with datasets containing tens of thousands of data points or more, conflation can dramatically improve rendering performance when users zoom out.
+
+### Major Updates in 5.1
+
+#### Data Conflation
+
+Data conflation is an automatic performance optimization that merges data points when zoomed out, significantly improving rendering performance for large datasets. When bar spacing falls below a threshold where multiple data points would be rendered in less than 0.5 pixels of screen space, the library intelligently combines them into single points.
+
+**Key features:**
+
+- **Opt-in activation**: Conflation is disabled by default and can be enabled via the `enableConflation` option.
+- **Configurable options**: Control conflation behavior through new time scale and series options:
+  - `enableConflation` - Enable or disable the feature (default: false).
+  - `conflationThresholdFactor` - Adjust the zoom level threshold for activation and create smoothing effects. Higher values (2.0, 4.0, 8.0+) result in smoother-looking charts, particularly useful for sparklines and small charts where smooth appearance is prioritized over showing every data point.
+  - `precomputeConflationOnInit` - Pre-calculate conflated data on initialization for improved zoom performance at the cost of initial load time and memory usage (default: false).
+  - `precomputeConflationPriority` - Control background computation priority when using the Prioritized Task Scheduling API (default: 'background').
+- **Custom series support**: Plugin developers can implement custom aggregation logic through the new `CustomConflationReducer` interface.
+
+This feature is particularly beneficial for applications displaying historical data spanning years or real-time feeds that accumulate large amounts of data over time. For typical use cases with moderate dataset sizes, conflation can remain disabled without any impact.
+
+(PR [#1945](https://github.com/tradingview/lightweight-charts/pull/1945))
+
+**Enhancements**
+
+- Added `doNotSnapToHiddenSeriesIndices` option to `CrosshairOptions`. When enabled, the crosshair will snap to the nearest visible series data point instead of snapping to hidden series indices. (PR [#1995](https://github.com/tradingview/lightweight-charts/pull/1995))
+
+**Bug Fixes**
+
+- Fixed price axis label positioning when using plugin views that don't implement the optional `fixedCoordinate()` method. Previously, labels were incorrectly treated as positioned at coordinate 0, causing false overlap detection. (PR [#1993](https://github.com/tradingview/lightweight-charts/pull/1993), fixes [#1986](https://github.com/tradingview/lightweight-charts/issues/1986), contributed by [@tpunt](https://github.com/tpunt))
+
+- Fixed time scale `fitContent` method to properly respect the `rightOffset` option when `rightOffsetPixels` is not set. This addresses a regression introduced in version 5.0.9. (PR [#1989](https://github.com/tradingview/lightweight-charts/pull/1989), fixes [#1988](https://github.com/tradingview/lightweight-charts/issues/1988))
+
+**Contributors**
+
+We'd like to thank our external contributors for their valuable contributions to this release:
+
+- [@tpunt](https://github.com/tpunt) (Thomas Punt)
+
+[Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v5.0.9..v5.1.0).
+
+## 5.0.9
+
+**Enhancements**
+
+- Added `rightOffsetPixels` option to `HorzScaleOptions`, allowing margin space from the right side of the chart to be set in pixels. This option takes precedence over `rightOffset` and ensures consistent pixel offset when using `fitContent` on charts with different amounts of data. The pixel-based offset remains consistent during zoom operations. (PR [#1957](https://github.com/tradingview/lightweight-charts/pull/1957))
+- Added `pop` method to series API that removes a specified number of data points from the end of the series and returns the removed data. (PR [#1949](https://github.com/tradingview/lightweight-charts/pull/1949), fixes [#1518](https://github.com/tradingview/lightweight-charts/issues/1518), contributed by [@tpunt](https://github.com/tpunt))
+- Enhanced `takeScreenshot` method with two new optional parameters:
+  - `addTopLayer` - includes top layer primitives in the screenshot (default: false)
+  - `includeCrosshair` - includes the crosshair when `addTopLayer` is enabled (default: false)
+  (PR [#1977](https://github.com/tradingview/lightweight-charts/pull/1977))
+- Added `autoScale` option to `SeriesMarkersOptions`, allowing control over whether markers are included in the auto-scaling calculation of the price scale. When enabled (default: true), the chart will adjust its scale to ensure markers are fully visible. (PR [#1940](https://github.com/tradingview/lightweight-charts/pull/1940), contributed by [@zbinlin](https://github.com/zbinlin))
+- Added `base` option to price format configuration as an alternative to `minMove`. This helps avoid floating-point precision limitations when dealing with extremely small price movements. (PR [#1952](https://github.com/tradingview/lightweight-charts/pull/1952))
+- Enhanced plugin API with additional functionality:
+  - Added `lastValueData()` method to the public series API
+  - Exposed `setLineStyle` drawing utility through a new `DrawingUtils` interface
+  (PR [#1956](https://github.com/tradingview/lightweight-charts/pull/1956), contributed by [@tpunt](https://github.com/tpunt))
+
+**Bug Fixes**
+
+- Fixed price scale visible range calculation when in logarithmic scale mode by properly converting the range from log space and handling precision issues with rounding. (PR [#1965](https://github.com/tradingview/lightweight-charts/pull/1965), contributed by [@tpunt](https://github.com/tpunt))
+
+**Plugin & Indicator Examples**
+
+- Added _Dual Range Histogram Series_ custom plugin example that visualizes paired positive and negative value ranges for each time point using a column-based display. (PR [#1934](https://github.com/tradingview/lightweight-charts/pull/1934))
+- Added _Pretty Histogram_ plugin example demonstrating non-standard histogram rendering. (PR [#1930](https://github.com/tradingview/lightweight-charts/pull/1930))
+- Added examples demonstrating how to implement indicators (studies) within Lightweight Charts. See the [Analysis Indicators tutorial](https://tradingview.github.io/lightweight-charts/tutorials#analysis-indicators) for more information. (PR [#1915](https://github.com/tradingview/lightweight-charts/pull/1915))
+
+**Contributors**
+
+We'd like to thank our external contributors for their valuable contributions to this release:
+
+- [@tpunt](https://github.com/tpunt) (Thomas Punt)
+- [@zbinlin](https://github.com/zbinlin) (Colin Cheng)
+
+[Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v5.0.8..v5.0.9).
+
+## 5.0.8
+
+**Enhancements**
+
+- Improved pane API with several new methods and options:
+  - Added `addDefaultPane` option to chart options, allowing creation of charts with no initial panes
+  - Added `addPane` method to `IChartApi` for programmatically adding panes
+  - Added `setPreserveEmptyPane` and `preserveEmptyPane` methods to control empty pane behavior
+  - Added `getStretchFactor` and `setStretchFactor` methods to control relative pane sizes
+  - Added `addCustomSeries` and `addSeries` methods to `IPaneApi` for creating series directly on a specific pane
+  - Updated `getHTMLElement` to return `null` when a pane hasn't been created yet
+  - These improvements provide greater flexibility when working with multi-pane charts
+  (PR [#1894](https://github.com/tradingview/lightweight-charts/pull/1894), fixes [#1898](https://github.com/tradingview/lightweight-charts/issues/1898), [#1896](https://github.com/tradingview/lightweight-charts/issues/1896), [#1872](https://github.com/tradingview/lightweight-charts/issues/1872), [#1907](https://github.com/tradingview/lightweight-charts/issues/1907))
+- Added additional price scale tick mark formatting capabilities:
+  - Added `formatTickmarks` method to `IPriceFormatter` interface
+  - Added `tickmarksPriceFormatter` and `tickmarksPercentageFormatter` options to `LocalizationOptionsBase`
+  - Added `tickmarksFormatter` option to `PriceFormatCustom`
+  - These new formatters provide all tick mark values at once, allowing for context-aware formatting decisions such as determining the optimal precision level needed
+  (PR [#1903](https://github.com/tradingview/lightweight-charts/pull/1903))
+
+[Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v5.0.7..v5.0.8).
+
+## 5.0.7
+
+**Enhancements**
+
+- Added price scale visible range control with new methods in `IPriceScaleApi`: `setVisibleRange(range)`, `getVisibleRange()`, and `setAutoScale(on)`. These methods allow for programmatic control of the visible price range on a price scale. Also added `ensureEdgeTickMarksVisible` option to `PriceScaleOptions`, which ensures tick marks are always visible at the very top and bottom of the price scale, providing clear boundary indicators. These features are particularly useful for charts with zooming and panning disabled that are primarily for display purposes. (PR [#1856](https://github.com/tradingview/lightweight-charts/pull/1856))
+- Added control over the rendering stacking order of series markers through a new `zOrder` option in the series markers plugin. This enhancement provides greater flexibility in controlling marker visibility and layering in complex charts. (PR [#1876](https://github.com/tradingview/lightweight-charts/pull/1876)).
+
+[Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v5.0.6..v5.0.7).
+
+## 5.0.6
+
+**Enhancements**
+
+- Implemented series order functionality, allowing control over the rendering order of series within a pane. Series with higher order values are rendered on top of those with lower values. Added two new methods to `ISeriesApi`: `seriesOrder()` to get the current order index and `setSeriesOrder(order)` to set a specific order. (PR [#1868](https://github.com/tradingview/lightweight-charts/pull/1868))
+
+[Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v5.0.5..v5.0.6).
+
+## 5.0.5
+
+**Bug Fixes**
+
+- Fixed an issue where the series marker plugin could throw an exception if the series data required for individual markers could not be found (such as when the data is cleared or changed via ⁠setData on the series). (PR [#1845](https://github.com/tradingview/lightweight-charts/pull/1845))
+
+[Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v5.0.4..v5.0.5).
+
+## 5.0.4
+
+**Improvements**
+
+- Fixed performance degradation when adding series markers to charts with large datasets (15,000+ data points) by optimizing marker calculations to only run when necessary. (PR [#1835](https://github.com/tradingview/lightweight-charts/pull/1835), fixes [#1808](https://github.com/tradingview/lightweight-charts/issues/1808))
+- Added price-based positioning for series markers, allowing more precise control over marker placement. New position types include `atPriceTop`, `atPriceBottom`, and `atPriceMiddle`, which require a `price` value to be specified. (PR [#1826](https://github.com/tradingview/lightweight-charts/pull/1826), thanks to [@EranGrin](https://github.com/EranGrin))
+- Added `MagnetOHLC` to `CrosshairMode`. This mode sticks the crosshair's horizontal line to the price value of a single-value series or to the open/high/low/close price of OHLC-based series. (PR [#1831](https://github.com/tradingview/lightweight-charts/pull/1831), thanks to [@Jonney](https://github.com/Jonney))
+
+**Bug Fixes**
+
+- Fixed an issue where the crosshair marker would be visible on the first data point when the chart is initially loaded, before any user interaction. This behavior has been reverted to match version 4, where the crosshair remains hidden until user interaction. (PR [#1840](https://github.com/tradingview/lightweight-charts/pull/1840))
+
+[Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v5.0.3..v5.0.4).
+
+## 5.0.3
+
+**Bug Fixes**
+
+- Fixed an issue where changing the price scale for one pane would impact all panes in multi-pane setups. Added pane index parameter to the price scale API to ensure changes only affect the intended pane. (PR [#1821](https://github.com/tradingview/lightweight-charts/pull/1821), fixes [#1817](https://github.com/tradingview/lightweight-charts/issues/1817))
+- Fixed an issue where a cursorStyle defined in a primitive hit-test wouldn't be applied. Additionally improved cursor style handling to maintain the correct cursor when the mouse remains in the same position while price/time scales are adjusted. (PR [#1823](https://github.com/tradingview/lightweight-charts/pull/1823))
+
+[Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v5.0.2..v5.0.3).
+
+## 5.0.2
+
+**Bug Fixes**
+
+- Fixed an issue where the crosshair marker would remain visible after the mouse pointer has left the chart. (PR [#1807](https://github.com/tradingview/lightweight-charts/issues/1807))
+
+[Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v5.0.1..v5.0.2).
+
+---
+
+## 5.0.0
+
+Version 5.0.0 represents a significant milestone in the evolution of Lightweight Charts™, delivering on our commitment to keep the library truly "lightweight". Despite adding numerous new features, improvements, and fixes, we've managed to reduce the bundle size by up to 16%, bringing the base bundle size down to just 35kB. This remarkable reduction was achieved through enhanced tree-shaking capabilities, modernized architecture, and careful optimization of core features.
+
+This release introduces highly requested features like multi-pane support and new chart types. It also modernizes the codebase and improves its architecture to set a foundation for future enhancements without compromising on size.
+
+### Major Updates in 5.0
+
+#### Multi-Pane Support
+
+One of our most requested features, multi-pane support is now available. It allows you to create complex chart layouts with multiple independent viewing areas. This enhancement enables sophisticated technical analysis setups and better visualization of related data series. Additional key benefits include:
+
+- Full support for multiple panes within a single chart
+- Independent scale and series management per pane
+- Flexible pane sizing and arrangement options
+
+See [Panes](./panes.md) for more information.
+
+#### New Chart Types
+
+**Yield Curve Charts**
+
+- New specialized chart type for displaying yield curves
+- Custom horizontal scale behavior with linear spacing
+- Optimized whitespace handling
+
+**Options Charts**
+
+- Price-based horizontal scale support
+- Specialized formatting and interaction handling
+- Ideal for options chain visualization
+
+See [Chart types](./chart-types.mdx) for more information about the [Yield Curve Chart](./chart-types.mdx#yield-curve-chart) and [Options Chart](./chart-types.mdx#options-chart-price-based) types.
+
+#### Enhanced Color Support
+
+- Expanded native support for sRGB-based colors (RGB, RGBA, hex, named colors, HSL)
+- Support for expanded color gamuts like Display P3
+- Ability to specify a custom color parser to add support for non-sRGB formats
+- Reduced bundle size through browser-native color parsing
+
+#### Architectural Improvements
+
+- Watermark feature reimplemented as plugins (`TextWatermark` and `ImageWatermark`)
+- Series Markers extracted as a plugin for better tree-shaking
+- New Up/Down Markers Plugin for price change visualization
+- Introduction of Pane Primitives for plugin attachment
+
+### Breaking Changes
+
+- New unified series creation API (see [migration guide](./migrations/from-v4-to-v5.md))
+- Dropped CommonJS support and updated JS syntax version to ES2020
+- Watermark functionality moved to plugins
+- Series markers implementation changed to plugin system
+
+### Enhancements
+
+- Added relative gradient option for baseline and area series (`relativeGradient`)
+- New time scale option for maximum bar spacing (`maxBarSpacing`)
+- Added `priceLines()` method to `ISeriesApi` interface
+- Enhanced watermark capabilities with multi-line text support
+- Improved plugin system with Pane Primitives support
+- Better tree-shaking capabilities for smaller bundle sizes
+
+### Bug Fixes
+
+- Fixed primitive detachment update issues ([#1594](https://github.com/tradingview/lightweight-charts/issues/1594))
+- Various performance and rendering improvements
+
+### Migration Guide
+
+We've prepared a comprehensive migration guide to help you upgrade from v4 to v5. Key areas to note:
+
+1. Series Creation API changes
+2. Watermarks and Series Markers moving to separate plugins
+3. Plugin system updates
+
+See the full migration guide: [Migrating from v4 to v5](./migrations/from-v4-to-v5.md)
+
+### Technical Notes
+
+This release uses ES2020 syntax and no longer supports CommonJS. If you need to support older environments, you'll need to set up transpilation for the `lightweight-charts` package in your build system using tools like Babel.
+
+As always, we thank you for your support and help in making Lightweight Charts™ the best product on the financial web. We look forward to seeing what you build with these new capabilities!
+
+You can always send us your feedback via GitHub.
+Happy trading!
+
+Team TradingView
+
+See [changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v4.2.3..v5.0.1).
+
+---
+
+## 4.2.3
+
+**Minor Improvements**
+
+- Improve check for crosshair label visibility on the price scale. This improves upon previous work (#1743 in v4.2.2) by reducing the allocated space for the crosshair when it is enabled, but the label is disabled. (PR [#1757](https://github.com/tradingview/lightweight-charts/issues/1757))
+
+**Bug Fixes**
+
+- Added additional prototype pollution protection for internal merge helper function. (PR [#1758](https://github.com/tradingview/lightweight-charts/issues/1758))
+
+[Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v4.2.2..v4.2.3).
+
+---
+
+## 4.2.2
+
+**Minor Improvements**
+
+- Improved price scale width calculation by not allocating space for crosshair labels when the crosshair is disabled. (PR [#1743](https://github.com/tradingview/lightweight-charts/issues/1743))
+
+**Bug Fixes**
+
+- Fixed calculations for `fixLeftEdge` and `fixRightEdge` on the first render when both are true and data is added to an initially empty chart. Fixes issue [#1356](https://github.com/tradingview/lightweight-charts/issues/1356). (PR [#1741](https://github.com/tradingview/lightweight-charts/issues/1741))
+
+[Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v4.2.1..v4.2.2).
+
+---
+
 ## 4.2.1
 
 **Bug Fixes**
@@ -21,6 +426,8 @@ sidebar_position: 8
 - Fixed an issue where the series title part of a price scale label appeared blurry when using Firefox.
 
 [Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v4.2.0..v4.2.1).
+
+---
 
 ## 4.2.0
 
@@ -32,6 +439,8 @@ sidebar_position: 8
 
 [Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v4.1.7..v4.2.0).
 
+---
+
 ## 4.1.7
 
 **Enhancements**
@@ -39,6 +448,8 @@ sidebar_position: 8
 - Further Refinement of the Price Scale Label Alignment (PR [#1630](https://github.com/tradingview/lightweight-charts/pull/1630))
 
 [Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v4.1.6..v4.1.7).
+
+---
 
 ## 4.1.6
 
@@ -48,6 +459,8 @@ sidebar_position: 8
 
 [Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v4.1.5..v4.1.6).
 
+---
+
 ## 4.1.5
 
 **Enhancements**
@@ -56,17 +469,21 @@ sidebar_position: 8
 
 [Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v4.1.4..v4.1.5).
 
+---
+
 ## 4.1.4
 
 **Bug Fixes**
 
 - Fixed hoveredSeries being undefined during series removal and creation. (PR [#1529](https://github.com/tradingview/lightweight-charts/pull/1529), fixes [#1406](https://github.com/tradingview/lightweight-charts/pull/1406), fixes [#1499](https://github.com/tradingview/lightweight-charts/pull/1499))
-- Fixed price label rendering artefact. (PR [#1585](https://github.com/tradingview/lightweight-charts/pull/1585), fixes [#1584](https://github.com/tradingview/lightweight-charts/pull/1584))
+- Fixed price label rendering artifact. (PR [#1585](https://github.com/tradingview/lightweight-charts/pull/1585), fixes [#1584](https://github.com/tradingview/lightweight-charts/pull/1584))
 - Fixed an issue that prevented primitives with `zOrder` set to `top` from drawing above the last price animation. (PR [#1576](https://github.com/tradingview/lightweight-charts/pull/1576))
 - Fixed possible ReDos. (PR [#1536](https://github.com/tradingview/lightweight-charts/pull/1536))
 - Fixed marker positioning, which could cause a space between histogram and bottom of the chart. (PR [#1538](https://github.com/tradingview/lightweight-charts/pull/1538) & [#1539](https://github.com/tradingview/lightweight-charts/pull/1539), fixes [#1382](https://github.com/tradingview/lightweight-charts/pull/1382))
 
 [Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v4.1.3..v4.1.4).
+
+---
 
 ## 4.1.3
 
@@ -80,6 +497,8 @@ sidebar_position: 8
 
 [Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v4.1.2..v4.1.3).
 
+---
+
 ## 4.1.2
 
 **Bug Fixes**
@@ -92,14 +511,18 @@ sidebar_position: 8
 
 [Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v4.1.1..v4.1.2).
 
+---
+
 ## 4.1.1
 
 **Bug Fixes**
 
-- Fixed `shiftVisibleRangeOnNewBar` behaviour for realtime updates to a series. Additionally, a new option `allowShiftVisibleRangeOnWhitespaceReplacement` has been added if you wish to have the old 4.0 behaviour for when new data replaces existing whitespace. (PR [#1444](https://github.com/tradingview/lightweight-charts/pull/1444))
+- Fixed `shiftVisibleRangeOnNewBar` behavior for realtime updates to a series. Additionally, a new option `allowShiftVisibleRangeOnWhitespaceReplacement` has been added if you wish to have the old 4.0 behavior for when new data replaces existing whitespace. (PR [#1444](https://github.com/tradingview/lightweight-charts/pull/1444))
 - When disabling touch scrolling on the chart via either the `vertTouchDrag` or `horzTouchDrag` setting in the `handleScroll` options, any touch scroll events over the corresponding scale will now be ignored so the page can be scrolled. (PR [#1445](https://github.com/tradingview/lightweight-charts/pull/1445))
 
 [Changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v4.1.0..v4.1.1).
+
+---
 
 ## 4.1.0
 
@@ -109,7 +532,7 @@ Version 4.1 of Lightweight Charts introduces exciting new features, including th
 
 **Plugins**
 
-Developers can now leverage the power of Plugins in Lightweight Charts. Two types of Plugins are supported -  [Custom Series](/plugins/intro.md#custom-series) and [Drawing Primitives](/plugins/intro.md#drawing-primitives), offering the ability to define new series types and create custom visualizations, drawing tools, and annotations.
+Developers can now leverage the power of Plugins in Lightweight Charts. Two types of Plugins are supported -  [Custom Series](/plugins/custom_series.md) and [Drawing Primitives](/plugins/series-primitives.mdx), offering the ability to define new series types and create custom visualizations, drawing tools, and annotations.
 
 With the flexibility provided by these plugins, developers can create highly customizable charting applications for their users.
 
@@ -119,9 +542,9 @@ To help you get started quickly, we have created an NPM package called [create-l
 
 **Horizontal Scale Customization**
 
-The horizontal scale is no longer restricted to only time-based values. The API has been extended to allow customization of the horizontal scale behavior, and enable uses cases like options chart where price values are displayed in the horizontal scale. The most common use-case would be to customise the tick marks behaviour.
+The horizontal scale is no longer restricted to only time-based values. The API has been extended to allow customization of the horizontal scale behavior, and enable uses cases like options chart where price values are displayed in the horizontal scale. The most common use-case would be to customize the tick marks behavior.
 
-The [createChartEx](/api/index.md#createchartex) function should be used instead of the usual `createChart` function, and an instance of a class implementing [IHorzScaleBehavior](/api/interfaces/IHorzScaleBehavior.md) should be provided.
+The [createChartEx](/api/functions/createChartEx.md) function should be used instead of the usual `createChart` function, and an instance of a class implementing [IHorzScaleBehavior](/api/interfaces/IHorzScaleBehavior.md) should be provided.
 
 A simple example can be found in this test case: [horizontal-price-scale.js](https://github.com/tradingview/lightweight-charts/blob/master/tests/e2e/graphics/test-cases/horizontal-price-scale.js)
 
@@ -129,16 +552,16 @@ A simple example can be found in this test case: [horizontal-price-scale.js](htt
 
 - Added point markers styling option for line-based series. (closes [#365](https://github.com/tradingview/lightweight-charts/issues/365)) [Docs](/api/interfaces/LineStyleOptions.md#pointmarkersvisible)
 - Added double click subscriber for the main chart pane. (closes [#1385](https://github.com/tradingview/lightweight-charts/issues/1385)) [Docs](/api/interfaces/IChartApi.md#subscribedblclick)
-- Added ﻿`setCrosshairPosition` API, allowing programmatic setting of the crosshair position. (fixes [#1198](https://github.com/tradingview/lightweight-charts/issues/1198), [#1163](https://github.com/tradingview/lightweight-charts/issues/1163), [#438](https://github.com/tradingview/lightweight-charts/issues/438)) [Docs](/api/interfaces/IChartApi.md#setCrosshairPosition)
-- Added an option to disable crosshair. Introduced the ﻿`Hidden` option in the ﻿`CrosshairMode` setting. (closes [#749](https://github.com/tradingview/lightweight-charts/issues/749), thanks to [@luk707](https://github.com/luk707))
-- Allow overriding tick mark label length via the ﻿`tickMarkMaxCharacterLength` option. (closes [#1396](https://github.com/tradingview/lightweight-charts/issues/1396)) [Docs](/api/interfaces/HorzScaleOptions.md#tickmarkmaxcharacterlength)
+- Added `setCrosshairPosition` API, allowing programmatic setting of the crosshair position. (fixes [#1198](https://github.com/tradingview/lightweight-charts/issues/1198), [#1163](https://github.com/tradingview/lightweight-charts/issues/1163), [#438](https://github.com/tradingview/lightweight-charts/issues/438)) [Docs](/api/interfaces/IChartApi.md#setcrosshairposition)
+- Added an option to disable crosshair. Introduced the `Hidden` option in the `CrosshairMode` setting. (closes [#749](https://github.com/tradingview/lightweight-charts/issues/749), thanks to [@luk707](https://github.com/luk707))
+- Allow overriding tick mark label length via the `tickMarkMaxCharacterLength` option. (closes [#1396](https://github.com/tradingview/lightweight-charts/issues/1396)) [Docs](/api/interfaces/HorzScaleOptions.md#tickmarkmaxcharacterlength)
 - Support for overriding the percentage formatter within the localization options. (fixes [#1328](https://github.com/tradingview/lightweight-charts/issues/1328), [#1291](https://github.com/tradingview/lightweight-charts/issues/1291)) [Docs](/api/interfaces/LocalizationOptions.md#percentageformatter)
-- Added ﻿`paneSize` getter to `IChartApi`, returning the dimensions of the chart pane. (issue [#1411](https://github.com/tradingview/lightweight-charts/issues/1411)) [Docs](/api/interfaces/IChartApi.md#panesize)
+- Added `paneSize` getter to `IChartApi`, returning the dimensions of the chart pane. (issue [#1411](https://github.com/tradingview/lightweight-charts/issues/1411)) [Docs](/api/interfaces/IChartApi.md#panesize)
 - Added options to set minimum dimensions for the price and time scales. (closes [#1062](https://github.com/tradingview/lightweight-charts/issues/1062), related to [#1163](https://github.com/tradingview/lightweight-charts/issues/1163), [#50](https://github.com/tradingview/lightweight-charts/issues/50)) [Docs](/api/interfaces/TimeScaleOptions.md#minimumheight), [Docs](/api/interfaces/PriceScaleOptions.md#minimumwidth)
 
 **Bug Fixes**
 
-- Fixed chart layout when direction is set to ﻿RTL. (PR [#1338](https://github.com/tradingview/lightweight-charts/pull/1338))
+- Fixed chart layout when direction is set to RTL. (PR [#1338](https://github.com/tradingview/lightweight-charts/pull/1338))
 - Fixed re-enabling of `autoSize` after disabling it. (PR [#1274](https://github.com/tradingview/lightweight-charts/pull/1377))
 - Corrected percentage mode and zero first value. (fixes [#1386](https://github.com/tradingview/lightweight-charts/issues/1386))
 - Prevent chart shifting when new data replaces existing whitespace. (fixes [#1201](https://github.com/tradingview/lightweight-charts/issues/1201))
@@ -154,11 +577,13 @@ Team TradingView
 
 See [issues assigned to this version's milestone](https://github.com/tradingview/lightweight-charts/milestone/24?closed=1) or [changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v4.0.1..v4.1.0).
 
+---
+
 ## 4.0.1
 
 **Enhancements**
 
-- Add the ability to specify font colour for the Priceline labels. [#1274](https://github.com/tradingview/lightweight-charts/issues/1274) [#1287](https://github.com/tradingview/lightweight-charts/issues/1287)
+- Add the ability to specify font color for the Priceline labels. [#1274](https://github.com/tradingview/lightweight-charts/issues/1274) [#1287](https://github.com/tradingview/lightweight-charts/issues/1287)
 - Ignore resize method if `autoSize` is active, and added API to check if active. [#1301](https://github.com/tradingview/lightweight-charts/issues/1301)
 
 **Bug fixes**
@@ -178,6 +603,8 @@ We look forward to hearing from you! And as always, happy trading!
 Team TradingView
 
 See [issues assigned to this version's milestone](https://github.com/tradingview/lightweight-charts/milestone/25?closed=1) or [changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v4.0.0..v4.0.1).
+
+---
 
 ## 4.0.0
 
@@ -243,7 +670,7 @@ Please view the migration guide here: [Migrating from v3 to v4](./migrations/fro
 - lockVisibleTimeRangeOnResize does not work with fixLeftEdge | [#991](https://github.com/tradingview/lightweight-charts/issues/991)
   - The visible range is no longer changed after resizing the chart.
 - Crosshair label text appears on the chart during initial render | [#1255](https://github.com/tradingview/lightweight-charts/issues/1255)
-  - Small text artefacts from the crosshair no longer appear on the time axis before any interaction with the chart.
+  - Small text artifacts from the crosshair no longer appear on the time axis before any interaction with the chart.
 
 As always, we thank you for your support and help in making Lightweight Charts™ the best product on the financial web. And a big shout out to our hero contributors [thanhlmm](https://github.com/thanhlmm), [CommanderRoot](https://github.com/CommanderRoot), [samhainsamhainsamhain](https://github.com/samhainsamhainsamhain) & colleague [Nipheris](https://github.com/Nipheris)!
 You can always send us your feedback via GitHub.
@@ -251,6 +678,8 @@ We look forward to hearing from you! And as always, happy trading!
 Team TradingView
 
 See [issues assigned to this version's milestone](https://github.com/tradingview/lightweight-charts/milestone/18?closed=1) or [changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v3.8.0..v4.0.0).
+
+---
 
 ## 3.8.0
 
@@ -260,7 +689,7 @@ We're happy to announce the next release of Lightweight Charts™ library. This 
 
 - Documentation website (see [#875](https://github.com/tradingview/lightweight-charts/issues/875), [#918](https://github.com/tradingview/lightweight-charts/issues/918), [#411](https://github.com/tradingview/lightweight-charts/issues/411), [#919](https://github.com/tradingview/lightweight-charts/issues/919), [#922](https://github.com/tradingview/lightweight-charts/issues/922), [#983](https://github.com/tradingview/lightweight-charts/issues/983), [#980](https://github.com/tradingview/lightweight-charts/issues/980), [#1006](https://github.com/tradingview/lightweight-charts/issues/1006))
 - Quick tracking mode (see [#830](https://github.com/tradingview/lightweight-charts/issues/830))
-- Improved mouse behaviour on touch devices (like mouse connected to mobile phone/tablet) (see [#106](https://github.com/tradingview/lightweight-charts/issues/106))
+- Improved mouse behavior on touch devices (like mouse connected to mobile phone/tablet) (see [#106](https://github.com/tradingview/lightweight-charts/issues/106))
 - Custom color for items of candlestick and line series (see [#195](https://github.com/tradingview/lightweight-charts/issues/195))
 - Labels might be cut off when disabling scale and scroll ([#947](https://github.com/tradingview/lightweight-charts/issues/947))
 - Add ability to disable visibility of price line line (see [#969](https://github.com/tradingview/lightweight-charts/issues/969))
@@ -289,6 +718,8 @@ Thanks to our contributors:
 
 See [issues assigned to this version's milestone](https://github.com/tradingview/lightweight-charts/milestone/23?closed=1) or [changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v3.7.0..v3.8.0).
 
+---
+
 ## 3.7.0
 
 **Enhancement**
@@ -305,13 +736,15 @@ See [issues assigned to this version's milestone](https://github.com/tradingview
 - Increased min price tick mark step up to 1e-14 (from 1e-9) (see [#841](https://github.com/tradingview/lightweight-charts/issues/841))
 - Fix typo in customization docs (see [#844](https://github.com/tradingview/lightweight-charts/issues/844))
 - Do not paint time axis if it not visible (see [#865](https://github.com/tradingview/lightweight-charts/issues/865))
-- Remove color customisation from settings.json (see [#869](https://github.com/tradingview/lightweight-charts/issues/869))
+- Remove color customization from settings.json (see [#869](https://github.com/tradingview/lightweight-charts/issues/869))
 
 Thanks to our contributors:
 
 - [@thanhlmm](https://github.com/thanhlmm) Thanh Le
 
 See [issues assigned to this version's milestone](https://github.com/tradingview/lightweight-charts/milestone/22?closed=1) or [changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v3.6.1..v3.7.0).
+
+---
 
 ## 3.6.1
 
@@ -320,6 +753,8 @@ See [issues assigned to this version's milestone](https://github.com/tradingview
 - In v3.6.0 there was a typo in `LasPriceAnimationMode` const enum (`Last` without `t`), which was fixed in this release. The incorrect name is still available to import and could be used in your code so no breaking change so far (see e5133cb0c50fc557182aba4011e170aaf30a5b1a)
 
 See [changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v3.6.0..v3.6.1).
+
+---
 
 ## 3.6.0
 
@@ -345,6 +780,8 @@ Thanks to our contributors:
 
 See [issues assigned to this version's milestone](https://github.com/tradingview/lightweight-charts/milestone/21?closed=1) or [changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v3.5.0..v3.6.0).
 
+---
+
 ## 3.5.0
 
 **A note about rendering order of series, which might be interpret as a bug or breaking change since this release**
@@ -365,6 +802,8 @@ Thanks to our contributors:
 
 See [issues assigned to this version's milestone](https://github.com/tradingview/lightweight-charts/milestone/20?closed=1) or [changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v3.4.0..v3.5.0).
 
+---
+
 ## 3.4.0
 
 **Enhancement**
@@ -384,6 +823,8 @@ See [issues assigned to this version's milestone](https://github.com/tradingview
 - series.priceFormatter().format(price) does not work (see [#790](https://github.com/tradingview/lightweight-charts/issues/790))
 
 See [issues assigned to this version's milestone](https://github.com/tradingview/lightweight-charts/milestone/19?closed=1) or [changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v3.3.0..v3.4.0).
+
+---
 
 ## 3.3.0
 
@@ -406,6 +847,8 @@ Thanks to our contributors:
 - [@mecm1993](https://github.com/mecm1993) Manuel Cepeda
 
 See [issues assigned to this version's milestone](https://github.com/tradingview/lightweight-charts/milestone/17?closed=1) or [changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v3.2.0..v3.3.0).
+
+---
 
 ## 3.2.0
 
@@ -446,6 +889,8 @@ Thanks to our contributors:
 
 See [issues assigned to this version's milestone](https://github.com/tradingview/lightweight-charts/milestone/11?closed=1) or [changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v3.1.5..v3.2.0).
 
+---
+
 ## 3.1.5
 
 It's a just re-published accidentally published 3.1.4 version, which didn't actually fix the issue [#536](https://github.com/tradingview/lightweight-charts/issues/536).
@@ -458,6 +903,8 @@ Version 3.1.4 has been deprecated.
 
 See [issues assigned to this version's milestone](https://github.com/tradingview/lightweight-charts/milestone/16?closed=1) or [changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v3.1.3..v3.1.5).
 
+---
+
 ## 3.1.3
 
 **Fixed**
@@ -465,6 +912,8 @@ See [issues assigned to this version's milestone](https://github.com/tradingview
 - `handleScroll` and `handleScale` options aren't applied (see [#527](https://github.com/tradingview/lightweight-charts/issues/527))
 
 See [issues assigned to this version's milestone](https://github.com/tradingview/lightweight-charts/milestone/14?closed=1) or [changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v3.1.2..v3.1.3).
+
+---
 
 ## 3.1.2
 
@@ -474,6 +923,8 @@ See [issues assigned to this version's milestone](https://github.com/tradingview
 
 See [issues assigned to this version's milestone](https://github.com/tradingview/lightweight-charts/milestone/13?closed=1) or [changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v3.1.1..v3.1.2).
 
+---
+
 ## 3.1.1
 
 **Fixed**
@@ -481,6 +932,8 @@ See [issues assigned to this version's milestone](https://github.com/tradingview
 - Fixed production build of 3.1 version (see [#502](https://github.com/tradingview/lightweight-charts/issues/502) and [62aa93724e40fbb1b678d9b44655279a1df529c5](https://github.com/tradingview/lightweight-charts/commit/62aa93724e40fbb1b678d9b44655279a1df529c5))
 
 See [issues assigned to this version's milestone](https://github.com/tradingview/lightweight-charts/milestone/12?closed=1) or [changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v3.1.0..v3.1.1).
+
+---
 
 ## 3.1.0
 
@@ -517,6 +970,8 @@ Thanks to our contributors:
 
 See [issues assigned to this version's milestone](https://github.com/tradingview/lightweight-charts/milestone/9?closed=1) or [changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v3.0.1..v3.1.0).
 
+---
+
 ## 3.0.1
 
 **Fixed**
@@ -524,6 +979,8 @@ See [issues assigned to this version's milestone](https://github.com/tradingview
 - Correctly handle `overlay: true` in series options while create series to backward compat (see [#475](https://github.com/tradingview/lightweight-charts/issues/475))
 
 See [issues assigned to this version's milestone](https://github.com/tradingview/lightweight-charts/milestone/10?closed=1) or [changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v3.0.0..v3.0.1).
+
+---
 
 ## 3.0.0
 
@@ -573,6 +1030,8 @@ Thanks to our contributors:
 
 See [issues assigned to this version's milestone](https://github.com/tradingview/lightweight-charts/milestone/7?closed=1) or [changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v2.0.0..v3.0.0).
 
+---
+
 ## 2.0.0
 
 **Breaking changes**
@@ -604,15 +1063,19 @@ Thanks to our contributors:
 
 - Andree Yosua [@SuperPenguin](https://github.com/SuperPenguin)
 - kpaape [@kpaape](https://github.com/kpaape)
-- Matt Conway [@RetWolf](https://github.com/RetWolf)
+- Matt Conway [@mattsre](https://github.com/mattsre)
 
 See [issues assigned to this version’s milestone](https://github.com/tradingview/lightweight-charts/milestone/6?closed=1) or [changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v1.2.2..v2.0.0).
+
+---
 
 ## 1.2.2
 
 **Fixed**
 
 - Bug while rendering few datasets with not equal timescale ([#321](https://github.com/tradingview/lightweight-charts/issues/321))
+
+---
 
 ## 1.2.1
 
@@ -635,6 +1098,8 @@ See [issues assigned to this version’s milestone](https://github.com/tradingvi
 - Added some missing docs ([#211](https://github.com/tradingview/lightweight-charts/issues/211) [#193](https://github.com/tradingview/lightweight-charts/issues/193) [#245](https://github.com/tradingview/lightweight-charts/issues/245))
 
 See [issues assigned to this version’s milestone](https://github.com/tradingview/lightweight-charts/milestone/4?closed=1) or [changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v1.1.0...v1.2.1).
+
+---
 
 ## 1.1.0
 
@@ -664,11 +1129,15 @@ Thanks to our contributors:
 
 See [issues assigned to this version’s milestone](https://github.com/tradingview/lightweight-charts/milestone/2?closed=1) or [changes since the last published version](https://github.com/tradingview/lightweight-charts/compare/v1.0.2...v1.1.0).
 
+---
+
 ## 1.0.2
 
 **Fixed**
 
 - The histogram last bar not hide in chart ([#133](https://github.com/tradingview/lightweight-charts/issues/133))
+
+---
 
 ## 1.0.1
 
@@ -676,8 +1145,10 @@ See [issues assigned to this version’s milestone](https://github.com/tradingvi
 
 - Setting the data to series fails after setting the data to histogram series with custom color ([#110](https://github.com/tradingview/lightweight-charts/issues/110))
 
+---
+
 ## 1.0.0
 
 The first release.
 
-The docs for this version are available [here](https://github.com/tradingview/lightweight-charts/tree/v1.0.0/docs).
+The docs for this version are available in the [v1.0.0 docs on GitHub](https://github.com/tradingview/lightweight-charts/tree/v1.0.0/docs).

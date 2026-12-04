@@ -1,5 +1,10 @@
 import { Time } from './horz-scale-behavior-time/types';
-import { PercentageFormatterFn, PriceFormatterFn } from './price-formatter-fn';
+import {
+	PercentageFormatterFn,
+	PriceFormatterFn,
+	TickmarksPercentageFormatterFn,
+	TickmarksPriceFormatterFn,
+} from './price-formatter-fn';
 
 /**
  * A custom function used to override formatting of a time to a string.
@@ -21,17 +26,40 @@ export interface LocalizationOptionsBase {
 	/**
 	 * Override formatting of the price scale tick marks, labels and crosshair labels. Can be used for cases that can't be covered with built-in price formats.
 	 *
+	 * Set to `null` to remove a previously set formatter and fall back to the built-in formatting.
+	 *
 	 * @see {@link PriceFormatCustom}
 	 * @defaultValue `undefined`
 	 */
-	priceFormatter?: PriceFormatterFn;
+	priceFormatter?: PriceFormatterFn | null;
 
 	/**
-	 * Override formatting of the percentage scale tick marks, labels and crosshair labels. Can be used for cases that can't be covered with built-in percentage format.
+	 * Overrides the formatting of price scale tick marks. Use this to define formatting rules based on all provided price values.
+	 *
+	 * Set to `null` to remove a previously set formatter and fall back to the built-in formatting.
 	 *
 	 * @defaultValue `undefined`
 	 */
-	percentageFormatter?: PercentageFormatterFn;
+	tickmarksPriceFormatter?: TickmarksPriceFormatterFn | null;
+
+	/**
+	 * Overrides the formatting of percentage scale tick marks.
+	 *
+	 * Set to `null` to remove a previously set formatter and fall back to the built-in formatting.
+	 *
+	 * @defaultValue `undefined`
+	 */
+	percentageFormatter?: PercentageFormatterFn | null;
+
+	/**
+	 * Override formatting of the percentage scale tick marks. Can be used if formatting should be adjusted based on all the values being formatted
+	 *
+	 * Set to `null` to remove a previously set formatter and fall back to the built-in formatting.
+	 *
+	 * @defaultValue `undefined`
+	 */
+	tickmarksPercentageFormatter?: TickmarksPercentageFormatterFn | null;
+
 }
 
 /**
@@ -42,9 +70,11 @@ export interface LocalizationOptions<HorzScaleItem> extends LocalizationOptionsB
 	/**
 	 * Override formatting of the time scale crosshair label.
 	 *
+	 * Set to `null` to remove a previously set formatter and fall back to the built-in formatting.
+	 *
 	 * @defaultValue `undefined`
 	 */
-	timeFormatter?: TimeFormatterFn<HorzScaleItem>;
+	timeFormatter?: TimeFormatterFn<HorzScaleItem> | null;
 
 	/**
 	 * Date formatting string.

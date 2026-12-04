@@ -2,7 +2,7 @@
 set -e
 echo "Preparing"
 
-npm run build
+pnpm build
 
 echo "Coverage tests"
-node ./tests/e2e/coverage/runner.js ./dist/lightweight-charts.standalone.development.js
+pnpm e2e:coverage

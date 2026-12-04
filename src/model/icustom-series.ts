@@ -3,7 +3,7 @@ import { CanvasRenderingTarget2D } from 'fancy-canvas';
 import { Coordinate } from './coordinate';
 import { Time } from './horz-scale-behavior-time/types';
 import { CustomSeriesOptions } from './series-options';
-import { Range } from './time-data';
+import { IRange } from './time-data';
 
 /**
  * Represents a whitespace data item, which is a data point without a value.
@@ -82,7 +82,15 @@ export interface PaneRendererCustomData<
 	/**
 	 * The current visible range of items on the chart.
 	 */
-	visibleRange: Range<number> | null;
+	visibleRange: IRange<number> | null;
+	/**
+	 * Current conflation factor. The value represents how many data points have been combined
+	 * to form this conflated data point. This can be used to calculate the effective bar spacing
+	 * until the next data point. `effectiveBarSpacing = conflationFactor * barSpacing`. If you
+	 * are rendering a non-continuous series (like a Candlestick instead of Line) then you likely
+	 * would want to use the effectiveBarSpacing value for your width calculations.
+	 */
+	conflationFactor: number;
 }
 
 /**
@@ -93,6 +101,37 @@ export interface PaneRendererCustomData<
  * directly using the series' priceToCoordinate method.
  */
 export type PriceToCoordinateConverter = (price: number) => Coordinate | null;
+
+/**
+ * Result of a custom-series hit test.
+ */
+export interface CustomSeriesHitTestResult {
+	/**
+	 * Distance from the cursor to the hit geometry in CSS pixels.
+	 */
+	distance: number;
+	/**
+	 * Optional identifier for the hovered custom object.
+	 */
+	objectId?: string;
+	/**
+	 * Geometric classification of the hit.
+	 *
+	 * This is used by the library to compare the custom hit against other
+	 * overlapping hits. It does not change the public `hoveredInfo.type`, which
+	 * remains `custom` for custom-series hits. Use `objectId` (and
+	 * `hoveredInfo.objectKind`) to identify specific custom objects.
+	 */
+	type?: 'point' | 'line' | 'range' | 'custom';
+	/**
+	 * Optional cursor override.
+	 */
+	cursorStyle?: string;
+	/**
+	 * Optional renderer-specific data passed back into draw on hover.
+	 */
+	hitTestData?: unknown;
+}
 
 /**
  * Renderer for the custom series. This paints on the main chart pane.
@@ -112,6 +151,20 @@ export interface ICustomSeriesPaneRenderer {
 		isHovered: boolean,
 		hitTestData?: unknown
 	): void;
+
+	/**
+	 * Optional hit test function for the renderer.
+	 *
+	 * @param x - horizontal coordinate for the hit test.
+	 * @param y - vertical coordinate for the hit test.
+	 * @param priceConverter - converter function for changing prices into vertical coordinate values.
+	 * @returns hit test result or `null` if no item was hit.
+	 */
+	hitTest?(
+		x: Coordinate,
+		y: Coordinate,
+		priceConverter: PriceToCoordinateConverter
+	): CustomSeriesHitTestResult | null;
 }
 
 /**
@@ -124,6 +177,52 @@ export interface ICustomSeriesPaneRenderer {
  * - For a candle series, this would contain the high, low, and close values. Where the last value would be the close value.
  */
 export type CustomSeriesPricePlotValues = number[];
+
+/**
+ * Context object provided to custom series conflation reducers.
+ * This wraps the internal SeriesPlotRow data while providing a user-friendly interface.
+ */
+export interface CustomConflationContext<
+	HorzScaleItem = Time,
+	TData extends CustomData<HorzScaleItem> = CustomData<HorzScaleItem>
+> {
+	/**
+	 * The original custom data item provided by the user.
+	 */
+	readonly data: TData;
+
+	/**
+	 * The time index of the data point in the series.
+	 */
+	readonly index: number;
+
+	/**
+	 * The original time value provided by the user.
+	 */
+	readonly originalTime: HorzScaleItem;
+
+	/**
+	 * The internal time point object.
+	 */
+	readonly time: unknown;
+
+	/**
+	 * The computed price values for this data point (as returned by priceValueBuilder).
+	 * The last value in this array is used as the current price.
+	 */
+	readonly priceValues: CustomSeriesPricePlotValues;
+}
+
+/**
+ * Reducer used for conflation of custom data points.
+ * Given exactly 2 custom data contexts, should return a single aggregated item.
+ * Each context provides access to the original data plus metadata needed for conflation.
+ * This simplified interface makes plugin development easier and ensures consistent performance.
+ */
+export type CustomConflationReducer<
+	HorzScaleItem = Time,
+	TData extends CustomData<HorzScaleItem> = CustomData<HorzScaleItem>
+> = (item1: CustomConflationContext<HorzScaleItem, TData>, item2: CustomConflationContext<HorzScaleItem, TData>) => TData;
 
 /**
  * This interface represents the view for the custom series
@@ -181,4 +280,11 @@ export interface ICustomSeriesPaneView<
 	 * to other objects, and resetting any values or properties that were modified during the lifetime of the object.
 	 */
 	destroy?(): void;
+
+	/**
+	 * Optional reducer used for conflation of custom data points.
+	 * Given exactly 2 custom data contexts, should return a single aggregated item.
+	 * Each context provides access to the original data plus metadata needed for conflation.
+	 */
+	conflationReducer?(item1: CustomConflationContext<HorzScaleItem, TData>, item2: CustomConflationContext<HorzScaleItem, TData>): TData;
 }

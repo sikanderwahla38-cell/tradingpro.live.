@@ -17,10 +17,10 @@
 	--color-cold-gray-500: #808080;
 	--color-cold-gray-700: #4a4a4a;
 	--color-cold-gray-750: #3d3d3d;
-	--color-cold-gray-800: #303030;
-	--color-cold-gray-850: #262626;
-	--color-cold-gray-900: #1a1a1a;
-	--color-cold-gray-950: #0f0f0f;
+	--color-cold-gray-800: #2E2E2E;
+	--color-cold-gray-850: #1F1F1F;
+	--color-cold-gray-900: #0F0F0F;
+	--color-cold-gray-950: #000000;
 	--color-tv-blue-200: #90BFF9;
 	--color-tv-blue-300: #5B9CF6;
 	--color-tv-blue-400: #3179F5;
@@ -167,8 +167,14 @@ html *:focus-visible {
 	white-space: nowrap;
 }
 
+/* Capped so the logo lines up with the docs sidebar instead of the landing's wide container */
 nav.navbar {
-	--ifm-navbar-padding-horizontal: var(--container-padding, 32px);
+	--ifm-navbar-padding-horizontal: min(var(--container-padding, 32px), 32px);
+}
+
+/* Keeps the logo from being squeezed by the tabs */
+.navbar__brand {
+	flex-shrink: 0;
 }
 
 button.navbar__toggle {
@@ -280,6 +286,19 @@ button.navbar__toggle {
 	border-radius: var(--ifm-code-border-radius);
 }
 
+/* Inline code (e.g. file names) should not wrap mid-word at hyphens/dots. */
+:not(pre) > code {
+	white-space: nowrap;
+}
+
 .standalone-iframe.h400 {
 	height: 400px;
+}
+
+/* Set for the frames of a theme switch (src/client-modules/theme-switch-without-transitions.ts),
+   so that elements with color transitions change theme together with the rest of the page. */
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+	transition: none !important;
 }

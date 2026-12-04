@@ -1,4 +1,5 @@
 import Head from '@docusaurus/Head';
+import useBaseUrl from '@docusaurus/useBaseUrl';
 import Layout from '@theme/Layout';
 import React from 'react';
 
@@ -120,8 +121,8 @@ const codeBlocks: CodeBlockProps[] = [
 			</span>,
 			<span key="4">
 				<span data-c3>const</span> areaSeries = chart.
-				<span data-c4>addAreaSeries</span>
-				<span>{'('}</span>
+				<span data-c4>addSeries</span>
+				<span>{'(AreaSeries, '}</span>
 				<span>{'{ '}</span>
 			</span>,
 			<span key="5">
@@ -167,8 +168,8 @@ const codeBlocks: CodeBlockProps[] = [
 			</span>,
 			<span key="5">
 				&nbsp;&nbsp;chart.
-				<span data-c4>addAreaSeries</span>
-				<span>{'('}</span>
+				<span data-c4>addSeries</span>
+				<span>{'(AreaSeries, '}</span>
 				<span>{'{ '}</span>lineColor:
 			</span>,
 			<span key="6">
@@ -191,16 +192,18 @@ const codeBlocks: CodeBlockProps[] = [
 const header = 'Lightweight Charts™ Documentation';
 const paragraph = `Lightweight Charts™ is a library for creating interactive financial charts. This documentation site provides all the information needed to get started with Lightweight Charts™ and help you make the most of its features.`;
 
-const showBanner = false;
+const showBanner = true;
 
 function Index(): React.JSX.Element {
+	const pluginCatalogUrl = useBaseUrl('/plugins');
+
 	return (
 		<>
 			{showBanner ? (
 				<Banner
-					text="Exciting Update: Version 4.1 now available, introducing plugin support for enhanced functionality."
-					link="https://tradingview.github.io/lightweight-charts/docs/release-notes#410"
-					linkText="Read more"
+					text="New: extend your charts with ready-made plugins"
+					link={pluginCatalogUrl}
+					linkText="Browse the catalog"
 				/>
 			) : (
 				''

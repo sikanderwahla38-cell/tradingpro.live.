@@ -1,75 +1,67 @@
 ---
-sidebar_position: 4
+sidebar_position: 6
 ---
-# Working with time zones
+# Time zones
 
-This doc describes what do you need to do if you want to add time zone support to your chart.
+## Overview
 
-## Background
+Lightweight Charts™ **does not** natively **support** time zones. If necessary, you should handle time zone adjustments manually.
 
-By default, `lightweight-charts` doesn't support time zones of any kind, just because JavaScript doesn't have an API to do that.
-Things that the library uses internally includes an API to:
+The library processes all date and time values in UTC. To support time zones, adjust each bar's timestamp in your dataset based on the appropriate time zone offset.
+Therefore, a UTC timestamp should correspond to the local time in the target time zone.
 
-- Format a date
-- Get a date and/or time parts of a date object (year, month, day, hours, etc)
+Consider the example. A data point has the `2021-01-01T10:00:00.000Z` timestamp in UTC. You want to display it in the `Europe/Moscow` time zone, which has the `UTC+03:00` offset according to the [IANA time zone database](https://www.iana.org/time-zones). To do this, adjust the original UTC timestamp by adding 3 hours. Therefore, the new timestamp should be `2021-01-01T13:00:00.000Z`.
 
-Out of the box we could rely on 2 APIs:
+:::info
 
-- [Date](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Date)
-- [Intl](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl)
+When converting time zones, consider the following:
 
-And even if to format a date we could (and we do) use `Date` object with its `toLocaleString` method (and we could even pass a `timeZone` field as an option),
-but how about date/time field?
+- Adding a time zone offset could change not only the time but the date as well.
+- An offset may vary due to DST (Daylight Saving Time) or other regional adjustments.
+- When clocks go back, the times in the repeated hour come out the same as, or earlier than, the times before them. Series data must be in ascending order, so remove or merge those points before calling `setData`.
+- If your data is measured in business days and does not include a time component, in most cases, you should not adjust it to a time zone.
 
-All to solve this it seems that the only solution we have is `Date`'s getters, e.g. `getHours`. Here we could use 2 APIs:
+:::
 
-- UTC-based methods like `getUTCHours` to get the date/time in UTC
-- Client-based methods like `getHours` to get the date/time in _a local (for the client)_ time zone
+## Approaches
 
-As you can see we just unable to get date/time parts in desired time zone without using custom libraries (like `date-fns`) out of the box.
+Consider the approaches below to convert time values to the required time zone.
 
-Because of this we decided not to handle time zones in the library. The library treats all dates and times as UTC internally.
+### Using pure JavaScript
 
-But don't worry - it's easy to add time-zone support in your own code!
-
-## How to add time zone support to your chart
-
-**TL;DR** - time for every bar should be "corrected" by a time zone offset.
-
-The only way to do this is to change a time in your data.
-
-As soon as the library relies on UTC-based methods, you could change a time of your data item so in UTC it could be as it is in desired time zone.
-
-Let's consider an example.
-
-Lets say you have a bar with time `2021-01-01T10:00:00.000Z` (a string representation is just for better readability).
-And you want to display your chart in `Europe/Moscow` time zone.
-
-According to tz database, for `Europe/Moscow` time zone a time offset at this time is `UTC+03:00`, i.e. +3 hours (pay attention that you cannot use the same offset all the time, because of DST and many other things!).
-
-By this means, the time for `Europe/Moscow` is `2021-01-01 13:00:00.000` (so basically you want to display this time over the UTC one).
-
-To display your chart in the `Europe/Moscow` time zone you would need to adjust the time of your data by +3 hours. So `2021-01-01T10:00:00.000Z` would become `2021-01-01T13:00:00.000Z`.
-
-Note that due a time zone offset the date could be changed as well (not only time part).
-
-This looks tricky, but hopefully you need to implement it once and then just forget this ever happened 😀
-
-### `Date` solution
-
-One of possible solutions (and looks like the most simplest one) is to use approach from [this answer on StackOverflow](https://stackoverflow.com/a/54127122/3893439):
+Read the local date and time of each timestamp in the target time zone with [`Intl.DateTimeFormat`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DateTimeFormat), then build a UTC timestamp from them.
+Create the format once per time zone and reuse it for every data point: creating a format is much slower than using it.
 
 ```js
-// you could use this function to convert all your times to required time zone
-function timeToTz(originalTime, timeZone) {
-    const zonedDate = new Date(new Date(originalTime * 1000).toLocaleString('en-US', { timeZone }));
-    return zonedDate.getTime() / 1000;
+function createTimeToTz(timeZone) {
+    // Create the format once and reuse it: creating one is slow.
+    const format = new Intl.DateTimeFormat('en-US', {
+        timeZone,
+        hourCycle: 'h23',
+        year: 'numeric',
+        month: 'numeric',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: 'numeric',
+        second: 'numeric',
+    });
+    return originalTime => {
+        const parts = {};
+        for (const { type, value } of format.formatToParts(new Date(originalTime * 1000))) {
+            parts[type] = Number(value);
+        }
+        return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second) / 1000;
+    };
 }
+
+// utcData is your data with UTC timestamps.
+const timeToNewYork = createTimeToTz('America/New_York');
+const data = utcData.map(bar => ({ ...bar, time: timeToNewYork(bar.time) }));
 ```
 
-#### Note about converting to a "local" time zone
+See the [Time zones](/examples/time-scale/time-zones) example, which uses this approach.
 
-If you don't need to work with time zones in general, but only needs to support a client time zone (i.e. local), you could use the following trick:
+If you only need to support a client (local) time zone, you can use the following function:
 
 ```js
 function timeToLocal(originalTime) {
@@ -78,37 +70,57 @@ function timeToLocal(originalTime) {
 }
 ```
 
-### `date-fns-tz` solution
+### Using the Temporal API
 
-You could also achieve the result by using [`date-fns-tz`](https://github.com/marnusw/date-fns-tz) library in the following way:
+The [Temporal API](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal) takes the offset straight from the time zone data, so the code is shorter:
 
 ```js
-import { utcToZonedTime } from 'date-fns-tz';
-
 function timeToTz(originalTime, timeZone) {
-    const zonedDate = utcToZonedTime(new Date(originalTime * 1000), timeZone);
-    return zonedDate.getTime() / 1000;
+    const zoned = Temporal.Instant.fromEpochMilliseconds(originalTime * 1000).toZonedDateTimeISO(timeZone);
+    return originalTime + zoned.offsetNanoseconds / 1e9;
 }
 ```
 
-### `tzdata` solution
+Temporal is available in Chrome and Edge 144+, Firefox 139+, and Node.js 26+.
+Safari does not support it yet, so to support all browsers, add a polyfill such as [`@js-temporal/polyfill`](https://www.npmjs.com/package/@js-temporal/polyfill) or [`temporal-polyfill`](https://www.npmjs.com/package/temporal-polyfill), or use `Intl.DateTimeFormat` as described above.
 
-If you have lots of data items and the performance of other solutions doesn't fit your requirements you could try to implement more complex solution by using raw [`tzdata`](https://www.npmjs.com/package/tzdata).
+### Using the date-fns-tz library
 
-The better performance could be achieved with this approach because:
+You can use the `toZonedTime` function from the [`date-fns-tz`](https://github.com/marnusw/date-fns-tz) library as follows:
 
-- you don't need to parse dates every time you want to get an offset so you could use [lowerbound algorithm](https://en.wikipedia.org/wiki/Upper_and_lower_bounds) (which is `O(log N)`) to find an offset of very first data point quickly
-- after you found an offset, you go through all data items and check whether an offset should be changed or not to the next one (based on a time of the next time shift)
+```js
+import { toZonedTime } from 'date-fns-tz';
 
-## Why we didn't implement it in the library
+function timeToTz(originalTime, timeZone) {
+    const zonedDate = toZonedTime(new Date(originalTime * 1000), timeZone);
+    return Date.UTC(
+        zonedDate.getFullYear(),
+        zonedDate.getMonth(),
+        zonedDate.getDate(),
+        zonedDate.getHours(),
+        zonedDate.getMinutes(),
+        zonedDate.getSeconds()
+    ) / 1000;
+}
+```
 
-- `Date` solution is quite slow (in our tests it took more than 20 seconds for 100k points)
-- Albeit `date-fns-tz` solution is a bit faster that the solution with `Date` but it is still very slow (~17-18 seconds for 100k points) and additionally it requires to add another set of dependencies to the package
-- `tzdata` solution requires to increase the size of the library by [more than 31kB min.gz](https://bundlephobia.com/package/tzdata) (which is almost the size of the whole library!)
+In `date-fns-tz` versions before 3.0, this function is called `utcToZonedTime`.
 
-Keep in mind that time zones feature is not an issue for everybody so this is up to you to decide whether you want/need to support it or not and so far we don't want to sacrifice performance/package size for everybody by this feature.
+`toZonedTime` returns a `Date` in the browser's time zone. A local time that the browser's own time zone skips when the clocks go forward comes out an hour late.
 
-## Note about converting business days
+### Using the IANA time zone database
 
-If you're using a business day for your time (either [object](/api/interfaces/BusinessDay.md) or [string](api/index.md#time) representation), for example because of DWM nature of your data,
-most likely you **shouldn't** convert that time to a zoned one, because this time represents a day.
+If you process a large dataset and approaches above do not meet your performance requirements, consider using the [`tzdata`](https://www.npmjs.com/package/tzdata).
+
+This approach can significantly improve performance for the following reasons:
+
+- You do not need to calculate the time zone offset for every data point individually. Instead, you can look up the correct offset just once for the first timestamp using a fast binary search.
+- After finding the starting offset, you go through the rest data and check whether an offset should be changed, for example, because of DST starting/ending.
+
+## Why does the chart not convert time zones?
+
+The chart shows times exactly as you pass them and leaves the conversion to your app. This keeps the library small and the result predictable:
+
+- **Small bundle.** Correct conversion, including daylight saving time changes, needs the time zone database. Bundling it, for example as [`tzdata`](https://www.npmjs.com/package/tzdata), would add about 28 kB gzipped, almost half the size of the library itself.
+- **Full control.** You choose the zone (the user's own, the exchange's, or one the user picks) and convert the data once, before you pass it to the chart.
+- **Dates stay on the right day.** Daily data often comes as timestamps at midnight UTC. The chart never shifts times on its own, so these bars always show the date you meant.

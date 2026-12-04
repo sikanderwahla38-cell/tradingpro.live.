@@ -10,19 +10,32 @@ export type DeepPartial<T> = {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
+function isMergeableObject(value: unknown): value is Record<string, any> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function merge(dst: Record<string, any>, ...sources: Record<string, any>[]): Record<string, any> {
 	for (const src of sources) {
 		// eslint-disable-next-line no-restricted-syntax
 		for (const i in src) {
-			if (src[i] === undefined) {
+			if (
+				src[i] === undefined ||
+				!Object.prototype.hasOwnProperty.call(src, i) ||
+				['__proto__', 'constructor', 'prototype'].includes(i)
+			) {
 				continue;
 			}
 
-			if ('object' !== typeof src[i] || dst[i] === undefined || Array.isArray(src[i])) {
-				dst[i] = src[i];
+			const srcValue: unknown = src[i];
+			// only an own property of dst may receive a nested merge: dst[i] would otherwise
+			// resolve through the prototype chain (e.g. Object.prototype.toString) and the merge
+			// would write into an object shared by the whole page
+			const dstValue: unknown = Object.prototype.hasOwnProperty.call(dst, i) ? dst[i] : undefined;
+			if (isMergeableObject(srcValue) && isMergeableObject(dstValue)) {
+				merge(dstValue, srcValue);
 			} else {
-				// eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-				merge(dst[i], src[i]);
+				dst[i] = srcValue;
 			}
 		}
 	}
@@ -67,8 +80,7 @@ export function clone<T>(object: T): T {
 	let v;
 	// eslint-disable-next-line no-restricted-syntax
 	for (p in o) {
-		// eslint-disable-next-line @typescript-eslint/no-unsafe-member-access,@typescript-eslint/no-unsafe-call,no-prototype-builtins
-		if (o.hasOwnProperty(p)) {
+		if (Object.prototype.hasOwnProperty.call(o, p)) {
 			// eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
 			v = o[p];
 			if (v && 'object' === typeof v) {

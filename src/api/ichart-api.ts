@@ -1,24 +1,22 @@
 import { DeepPartial } from '../helpers/strict-type-checks';
 
-import { ChartOptionsImpl } from '../model/chart-model';
+import { ChartOptionsImpl, HoveredItemType } from '../model/chart-model';
 import { BarData, HistogramData, LineData, WhitespaceData } from '../model/data-consumer';
 import { Time } from '../model/horz-scale-behavior-time/types';
 import { CustomData, ICustomSeriesPaneView } from '../model/icustom-series';
+import { IHorzScaleBehavior } from '../model/ihorz-scale-behavior';
 import { Point } from '../model/point';
 import {
-	AreaSeriesPartialOptions,
-	BarSeriesPartialOptions,
-	BaselineSeriesPartialOptions,
-	CandlestickSeriesPartialOptions,
 	CustomSeriesOptions,
-	HistogramSeriesPartialOptions,
-	LineSeriesPartialOptions,
 	SeriesPartialOptions,
+	SeriesPartialOptionsMap,
 	SeriesType,
 } from '../model/series-options';
+import { SeriesDefinition } from '../model/series/series-def';
 import { Logical } from '../model/time-data';
 import { TouchMouseEventData } from '../model/touch-mouse-event-data';
 
+import { IPaneApi } from './ipane-api';
 import { IPriceScaleApi } from './iprice-scale-api';
 import { ISeriesApi } from './iseries-api';
 import { ITimeScaleApi } from './itime-scale-api';
@@ -35,8 +33,39 @@ export interface PaneSize {
 }
 
 /**
- * Represents a mouse event.
+ * Represents rich information about the hovered chart object.
  */
+export interface HoveredInfo<HorzScaleItem = Time> {
+	/**
+	 * The semantic kind of hovered item.
+	 *
+	 * Prefer this when you want to know what kind of geometry the cursor is over.
+	 */
+	type: HoveredItemType;
+	/**
+	 * The kind of source that owns the hovered target.
+	 *
+	 * Prefer this when you want ownership information about the hovered object.
+	 */
+	sourceKind: 'series' | 'series-primitive' | 'pane-primitive';
+	/**
+	 * The kind of hovered target object.
+	 */
+	objectKind: 'series' | 'custom-object' | 'custom-price-line' | 'series-marker' | 'primitive';
+	/**
+	 * The series that owns the hovered item, if any.
+	 */
+	series?: ISeriesApi<SeriesType, HorzScaleItem>;
+	/**
+	 * The object id associated with the hovered item, if any.
+	 */
+	objectId?: unknown;
+	/**
+	 * The pane index where the hover was resolved.
+	 */
+	paneIndex?: number;
+}
+
 export interface MouseEventParams<HorzScaleItem = Time> {
 	/**
 	 * Time of the data at the location of the mouse event.
@@ -55,6 +84,10 @@ export interface MouseEventParams<HorzScaleItem = Time> {
 	 */
 	point?: Point;
 	/**
+	 * The index of the Pane
+	 */
+	paneIndex?: number;
+	/**
 	 * Data of all series at the location of the event in the chart.
 	 *
 	 * Keys of the map are {@link ISeriesApi} instances. Values are prices.
@@ -62,11 +95,19 @@ export interface MouseEventParams<HorzScaleItem = Time> {
 	 */
 	seriesData: Map<ISeriesApi<SeriesType, HorzScaleItem>, BarData<HorzScaleItem> | LineData<HorzScaleItem> | HistogramData<HorzScaleItem> | CustomData<HorzScaleItem>>;
 	/**
+	 * Rich information about the hovered item and its owner.
+	 */
+	hoveredInfo?: HoveredInfo<HorzScaleItem>;
+	/**
 	 * The {@link ISeriesApi} for the series at the point of the mouse event.
+	 *
+	 * @deprecated Use `hoveredInfo.series` instead.
 	 */
 	hoveredSeries?: ISeriesApi<SeriesType, HorzScaleItem>;
 	/**
 	 * The ID of the object at the point of the mouse event.
+	 *
+	 * @deprecated Use `hoveredInfo.objectId` instead.
 	 */
 	hoveredObjectId?: unknown;
 	/**
@@ -113,86 +154,29 @@ export interface IChartApiBase<HorzScaleItem = Time> {
 	 * const series = chart.addCustomSeries(myCustomPaneView);
 	 * ```
 	 */
-	addCustomSeries<
-		TData extends CustomData<HorzScaleItem>,
+	addCustomSeries<TData extends CustomData<HorzScaleItem>,
 		TOptions extends CustomSeriesOptions,
 		TPartialOptions extends SeriesPartialOptions<TOptions> = SeriesPartialOptions<TOptions>
 	>(
 		customPaneView: ICustomSeriesPaneView<HorzScaleItem, TData, TOptions>,
-		customOptions?: SeriesPartialOptions<TOptions>
+		customOptions?: SeriesPartialOptions<TOptions>,
+		paneIndex?: number
 	): ISeriesApi<'Custom', HorzScaleItem, TData | WhitespaceData<HorzScaleItem>, TOptions, TPartialOptions>;
-
 	/**
-	 * Creates an area series with specified parameters.
+	 * Creates a series with specified parameters.
 	 *
-	 * @param areaOptions - Customization parameters of the series being created.
-	 * @returns An interface of the created series.
-	 * @example
+	 * @param definition - A series definition.
+	 * @param options - Customization parameters of the series being created.
+	 * @param paneIndex - An index of the pane where the series should be created.
 	 * ```js
-	 * const series = chart.addAreaSeries();
+	 * const series = chart.addSeries(LineSeries, { lineWidth: 2 });
 	 * ```
 	 */
-	addAreaSeries(areaOptions?: AreaSeriesPartialOptions): ISeriesApi<'Area', HorzScaleItem>;
-
-	/**
-	 * Creates a baseline series with specified parameters.
-	 *
-	 * @param baselineOptions - Customization parameters of the series being created.
-	 * @returns An interface of the created series.
-	 * @example
-	 * ```js
-	 * const series = chart.addBaselineSeries();
-	 * ```
-	 */
-	addBaselineSeries(baselineOptions?: BaselineSeriesPartialOptions): ISeriesApi<'Baseline', HorzScaleItem>;
-
-	/**
-	 * Creates a bar series with specified parameters.
-	 *
-	 * @param barOptions - Customization parameters of the series being created.
-	 * @returns An interface of the created series.
-	 * @example
-	 * ```js
-	 * const series = chart.addBarSeries();
-	 * ```
-	 */
-	addBarSeries(barOptions?: BarSeriesPartialOptions): ISeriesApi<'Bar', HorzScaleItem>;
-
-	/**
-	 * Creates a candlestick series with specified parameters.
-	 *
-	 * @param candlestickOptions - Customization parameters of the series being created.
-	 * @returns An interface of the created series.
-	 * @example
-	 * ```js
-	 * const series = chart.addCandlestickSeries();
-	 * ```
-	 */
-	addCandlestickSeries(candlestickOptions?: CandlestickSeriesPartialOptions): ISeriesApi<'Candlestick', HorzScaleItem>;
-
-	/**
-	 * Creates a histogram series with specified parameters.
-	 *
-	 * @param histogramOptions - Customization parameters of the series being created.
-	 * @returns An interface of the created series.
-	 * @example
-	 * ```js
-	 * const series = chart.addHistogramSeries();
-	 * ```
-	 */
-	addHistogramSeries(histogramOptions?: HistogramSeriesPartialOptions): ISeriesApi<'Histogram', HorzScaleItem>;
-
-	/**
-	 * Creates a line series with specified parameters.
-	 *
-	 * @param lineOptions - Customization parameters of the series being created.
-	 * @returns An interface of the created series.
-	 * @example
-	 * ```js
-	 * const series = chart.addLineSeries();
-	 * ```
-	 */
-	addLineSeries(lineOptions?: LineSeriesPartialOptions): ISeriesApi<'Line', HorzScaleItem>;
+	addSeries<T extends SeriesType>(
+		definition: SeriesDefinition<T>,
+		options?: SeriesPartialOptionsMap[T],
+		paneIndex?: number
+	): ISeriesApi<T, HorzScaleItem>;
 
 	/**
 	 * Removes a series of any type. This is an irreversible operation, you cannot do anything with the series after removing it.
@@ -298,9 +282,10 @@ export interface IChartApiBase<HorzScaleItem = Time> {
 	 * Returns API to manipulate a price scale.
 	 *
 	 * @param priceScaleId - ID of the price scale.
+	 * @param paneIndex - Index of the pane (default: 0)
 	 * @returns Price scale API.
 	 */
-	priceScale(priceScaleId: string): IPriceScaleApi;
+	priceScale(priceScaleId: string, paneIndex?: number): IPriceScaleApi;
 
 	/**
 	 * Returns API to manipulate the time scale
@@ -326,9 +311,42 @@ export interface IChartApiBase<HorzScaleItem = Time> {
 	/**
 	 * Make a screenshot of the chart with all the elements excluding crosshair.
 	 *
+	 * @param addTopLayer - if true, the top layer and primitives will be included in the screenshot (default: false)
+	 * @param includeCrosshair - works only if addTopLayer is enabled. If true, the crosshair will be included in the screenshot (default: false)
 	 * @returns A canvas with the chart drawn on. Any `Canvas` methods like `toDataURL()` or `toBlob()` can be used to serialize the result.
 	 */
-	takeScreenshot(): HTMLCanvasElement;
+	takeScreenshot(addTopLayer?: boolean, includeCrosshair?: boolean): HTMLCanvasElement;
+
+	/**
+	 * Add a pane to the chart
+	 * @param preserveEmptyPane - Whether to preserve the empty pane
+	 * @returns The pane API
+	 */
+	addPane(preserveEmptyPane?: boolean): IPaneApi<HorzScaleItem>;
+
+	/**
+	 * Returns array of panes' API
+	 *
+	 * @returns array of pane's Api
+	 */
+	panes(): IPaneApi<HorzScaleItem>[];
+
+	/**
+	 * Removes a pane with index
+	 *
+	 * Does nothing if the pane is the only pane, or the last visible one (see `IPaneApi.setVisible`).
+	 *
+	 * @param index - the pane to be removed
+	 */
+	removePane(index: number): void;
+
+	/**
+	 * swap the position of two panes.
+	 *
+	 * @param first - the first index
+	 * @param second - the second index
+	 */
+	swapPanes(first: number, second: number): void;
 
 	/**
 	 * Returns the active state of the `autoSize` option. This can be used to check
@@ -367,7 +385,16 @@ export interface IChartApiBase<HorzScaleItem = Time> {
 	 * Returns the dimensions of the chart pane (the plot surface which excludes time and price scales).
 	 * This would typically only be useful for plugin development.
 	 *
+	 * A hidden pane (see `IPaneApi.setVisible`) has a height of 0.
+	 *
+	 * @param paneIndex - The index of the pane
+	 * @defaultValue `0`
 	 * @returns Dimensions of the chart pane
 	 */
-	paneSize(): PaneSize;
+	paneSize(paneIndex?: number): PaneSize;
+
+	/**
+	 * Returns the horizontal scale behaviour.
+	 */
+	horzBehaviour(): IHorzScaleBehavior<HorzScaleItem>;
 }

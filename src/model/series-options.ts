@@ -3,7 +3,7 @@ import { DeepPartial } from '../helpers/strict-type-checks';
 import { LineStyle, LineType, LineWidth } from '../renderers/draw-line';
 
 import { AutoScaleMargins } from './autoscale-info-impl';
-import { PriceFormatterFn } from './price-formatter-fn';
+import { PriceFormatterFn, TickmarksPriceFormatterFn } from './price-formatter-fn';
 
 /**
  * Represents style options for a candlestick series.
@@ -252,6 +252,14 @@ export interface AreaStyleOptions {
 	bottomColor: string;
 
 	/**
+	 * Gradient is relative to the base value and the currently visible range.
+	 * If it is false, the gradient is relative to the top and bottom of the chart.
+	 *
+	 * @defaultValue `false`
+	 */
+	relativeGradient: boolean;
+
+	/**
 	 * Invert the filled area. Fills the area above the line if set to true.
 	 *
 	 * @defaultValue `false`
@@ -375,7 +383,13 @@ export interface BaselineStyleOptions {
 	 * @defaultValue `{ type: 'price', price: 0 }`
 	 */
 	baseValue: BaseValueType;
-
+	/**
+	 * Gradient is relative to the base value and the currently visible range.
+	 * If it is false, the gradient is relative to the top and bottom of the chart.
+	 *
+	 * @defaultValue `false`
+	 */
+	relativeGradient: boolean;
 	/**
 	 * The first color of the top area.
 	 *
@@ -555,6 +569,12 @@ export interface PriceFormatBuiltIn {
 	 * @defaultValue `0.01`
 	 */
 	minMove: number;
+	/**
+	 * The base value for the price format. It should equal to 1 / {@link minMove}.
+	 * If this option is specified, we ignore the {@link minMove} option.
+	 * It can be useful for cases with very small price movements like `1e-18` where we can reach limitations of floating point precision.
+	 */
+	base?: number;
 }
 
 /**
@@ -572,11 +592,22 @@ export interface PriceFormatCustom {
 	formatter: PriceFormatterFn;
 
 	/**
+	 * Override price formatting for multiple prices. Can be used if formatter should be adjusted based of all values being formatted.
+	 */
+	tickmarksFormatter?: TickmarksPriceFormatterFn;
+
+	/**
 	 * The minimum possible step size for price value movement.
 	 *
 	 * @defaultValue `0.01`
 	 */
 	minMove: number;
+	/**
+	 * The base value for the price format. It should equal to 1 / {@link minMove}.
+	 * If this option is specified, we ignore the {@link minMove} option.
+	 * It can be useful for cases with very small price movements like `1e-18` where we can reach limitations of floating point precision.
+	 */
+	base?: number;
 }
 
 /**
@@ -641,7 +672,7 @@ export interface AutoscaleInfo {
 	/**
 	 * Price range.
 	 */
-	priceRange: PriceRange;
+	priceRange: PriceRange | null;
 
 	/**
 	 * Scale margins.
@@ -663,7 +694,7 @@ export interface SeriesOptionsCommon {
 	/**
 	 * Visibility of the label with the latest visible price on the price scale.
 	 *
-	 * @defaultValue `true`
+	 * @defaultValue `true`, `false` for yield curve charts
 	 */
 	lastValueVisible: boolean;
 
@@ -696,9 +727,16 @@ export interface SeriesOptionsCommon {
 	visible: boolean;
 
 	/**
+	 * Additional tolerance in pixels used when hit testing the series.
+	 *
+	 * @defaultValue `3`
+	 */
+	hitTestTolerance: number;
+
+	/**
 	 * Show the price line. Price line is a horizontal line indicating the last price of the series.
 	 *
-	 * @defaultValue `true`
+	 * @defaultValue `true`, `false` for yield curve charts
 	 */
 	priceLineVisible: boolean;
 
@@ -774,7 +812,7 @@ export interface SeriesOptionsCommon {
 	 * @defaultValue `undefined`
 	 * @example Use price range from 0 to 100 regardless the current visible range
 	 * ```js
-	 * const firstSeries = chart.addLineSeries({
+	 * const firstSeries = chart.addSeries(LineSeries, {
 	 *     autoscaleInfoProvider: () => ({
 	 *         priceRange: {
 	 *             minValue: 0,
@@ -785,7 +823,7 @@ export interface SeriesOptionsCommon {
 	 * ```
 	 * @example Adding a small pixel margins to the price range
 	 * ```js
-	 * const firstSeries = chart.addLineSeries({
+	 * const firstSeries = chart.addSeries(LineSeries, {
 	 *     autoscaleInfoProvider: () => ({
 	 *         priceRange: {
 	 *             minValue: 0,
@@ -800,7 +838,7 @@ export interface SeriesOptionsCommon {
 	 * ```
 	 * @example Using the default implementation to adjust the result
 	 * ```js
-	 * const firstSeries = chart.addLineSeries({
+	 * const firstSeries = chart.addSeries(LineSeries, {
 	 *     autoscaleInfoProvider: original => {
 	 *         const res = original();
 	 *         if (res !== null) {
@@ -811,8 +849,26 @@ export interface SeriesOptionsCommon {
 	 *     },
 	 * });
 	 * ```
+	 *
+	 * Set to `null` to remove a previously set provider and fall back to the built-in autoscaling.
 	 */
-	autoscaleInfoProvider?: AutoscaleInfoProvider;
+	autoscaleInfoProvider?: AutoscaleInfoProvider | null;
+
+	/**
+	 * Conflation smoothing factor for this series. Overrides the global time scale option.
+	 * Controls how aggressively conflation is applied specifically to this series.
+	 *
+	 * - 1.0 = conflate only when display can't show detail (default, performance-focused)
+	 * - 2.0 = conflate at 2x the display threshold (moderate smoothing)
+	 * - 4.0 = conflate at 4x the display threshold (strong smoothing)
+	 * - 8.0+ = very aggressive smoothing for very small charts
+	 *
+	 * Higher values result in fewer data points being displayed for this series, creating smoother but less detailed charts.
+	 * This allows different series on the same chart to have different conflation levels.
+	 *
+	 * @defaultValue `undefined` (uses global time scale option)
+	 */
+	conflationThresholdFactor?: number;
 }
 
 /**
