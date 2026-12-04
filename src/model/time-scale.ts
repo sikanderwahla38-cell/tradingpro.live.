@@ -1,4 +1,4 @@
-import { lowerbound } from '../helpers/algorithms';
+import { lowerBound } from '../helpers/algorithms';
 import { ensureNotNull } from '../helpers/assertions';
 import { Delegate } from '../helpers/delegate';
 import { ISubscription } from '../helpers/isubscription';
@@ -7,7 +7,6 @@ import { DeepPartial, isInteger, merge } from '../helpers/strict-type-checks';
 
 import { ChartModel } from './chart-model';
 import { Coordinate } from './coordinate';
-// import { defaultTickMarkFormatter } from './default-tick-mark-formatter';
 import { FormattedLabelsCache } from './formatted-labels-cache';
 import { IHorzScaleBehavior, InternalHorzScaleItem, InternalHorzScaleItemKey } from './ihorz-scale-behavior';
 import { LocalizationOptions } from './localization-options';
@@ -153,6 +152,16 @@ export interface HorzScaleOptions {
 	shiftVisibleRangeOnNewBar: boolean;
 
 	/**
+	 * Allow the visible range to be shifted to the right when a new bar is added which
+	 * is replacing an existing whitespace time point on the chart.
+	 *
+	 * Note that this only applies when the last bar is visible & `shiftVisibleRangeOnNewBar` is enabled.
+	 *
+	 * @defaultValue `false`
+	 */
+	allowShiftVisibleRangeOnWhitespaceReplacement: boolean;
+
+	/**
 	 * Draw small vertical line on time axis labels.
 	 *
 	 * @defaultValue `false`
@@ -163,6 +172,27 @@ export interface HorzScaleOptions {
 	 * With this flag equal to `true`, marks of the same weight are either all drawn or none are drawn at all.
 	 */
 	uniformDistribution: boolean;
+
+	/**
+	 * Define a minimum height for the time scale.
+	 * Note: This value will be exceeded if the
+	 * time scale needs more space to display it's contents.
+	 *
+	 * Setting a minimum height could be useful for ensuring that
+	 * multiple charts positioned in a horizontal stack each have
+	 * an identical time scale height, or for plugins which
+	 * require a bit more space within the time scale pane.
+	 *
+	 * @defaultValue 0
+	 */
+	minimumHeight: number;
+
+	/**
+	 * Allow major time scale labels to be rendered in a bolder font weight.
+	 *
+	 * @defaultValue true
+	 */
+	allowBoldLabels: boolean;
 }
 
 export interface ITimeScale {
@@ -291,7 +321,7 @@ export class TimeScale<HorzScaleItem> implements ITimeScale {
 			return findNearest ? this._points.length - 1 as TimePointIndex : null;
 		}
 
-		const index = lowerbound(this._points, this._horzScaleBehavior.key(time), (a: TimeScalePoint, b: InternalHorzScaleItemKey) => this._horzScaleBehavior.key(a.time) < b);
+		const index = lowerBound(this._points, this._horzScaleBehavior.key(time), (a: TimeScalePoint, b: InternalHorzScaleItemKey) => this._horzScaleBehavior.key(a.time) < b);
 
 		if (this._horzScaleBehavior.key(time) < this._horzScaleBehavior.key(this._points[index].time)) {
 			return findNearest ? index as TimePointIndex : null;

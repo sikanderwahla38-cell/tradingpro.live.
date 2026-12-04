@@ -29,7 +29,7 @@ import { PriceAxisRendererOptionsProvider } from '../renderers/price-axis-render
 import { IAxisView } from '../views/pane/iaxis-view';
 import { IPriceAxisView } from '../views/price-axis/iprice-axis-view';
 
-import { createBoundCanvas } from './canvas-utils';
+import { createBoundCanvas, releaseCanvas } from './canvas-utils';
 import { IPriceAxisViewsGetter } from './iaxis-view-getters';
 import { suggestPriceScaleWidth } from './internal-layout-sizes-hints';
 import { MouseEventHandler, MouseEventHandlers, TouchMouseEvent } from './mouse-event-handler';
@@ -64,6 +64,58 @@ function buildPriceAxisViewsGetter(
 		}
 		return source.pricePaneViews?.(zOrder) ?? [];
 	};
+}
+
+function recalculateOverlapping(
+	views: IPriceAxisView[],
+	direction: 1 | -1,
+	scaleHeight: number,
+	rendererOptions: Readonly<PriceAxisViewRendererOptions>
+): void {
+	if (!views.length) {
+		return;
+	}
+	let currentGroupStart = 0;
+	const center = scaleHeight / 2;
+
+	const initLabelHeight = views[0].height(rendererOptions, true);
+	let spaceBeforeCurrentGroup = direction === 1
+		? center - (views[0].getFixedCoordinate() - initLabelHeight / 2)
+		: views[0].getFixedCoordinate() - initLabelHeight / 2 - center;
+	spaceBeforeCurrentGroup = Math.max(0, spaceBeforeCurrentGroup);
+
+	for (let i = 1; i < views.length; i++) {
+		const view = views[i];
+		const prev = views[i - 1];
+		const height = prev.height(rendererOptions, false);
+		const coordinate = view.getFixedCoordinate();
+		const prevFixedCoordinate = prev.getFixedCoordinate();
+
+		const overlap = direction === 1
+			? coordinate > prevFixedCoordinate - height
+			: coordinate < prevFixedCoordinate + height;
+
+		if (overlap) {
+			const fixedCoordinate = prevFixedCoordinate - height * direction;
+			view.setFixedCoordinate(fixedCoordinate);
+			const edgePoint = fixedCoordinate - direction * height / 2;
+			const outOfViewport = direction === 1 ? edgePoint < 0 : edgePoint > scaleHeight;
+			if (outOfViewport && spaceBeforeCurrentGroup > 0) {
+				// shift the whole group up or down
+				const desiredGroupShift = direction === 1 ? -1 - edgePoint : edgePoint - scaleHeight;
+				const possibleShift = Math.min(desiredGroupShift, spaceBeforeCurrentGroup);
+				for (let k = currentGroupStart; k < views.length; k++) {
+					views[k].setFixedCoordinate(views[k].getFixedCoordinate() + direction * possibleShift);
+				}
+				spaceBeforeCurrentGroup -= possibleShift;
+			}
+		} else {
+			currentGroupStart = i;
+			spaceBeforeCurrentGroup = direction === 1
+				? prevFixedCoordinate - height - coordinate
+				: coordinate - (prevFixedCoordinate + height);
+		}
+	}
 }
 
 export class PriceAxisWidget implements IDestroyable {
@@ -145,7 +197,7 @@ export class PriceAxisWidget implements IDestroyable {
 			this._topCanvasBinding.canvasElement,
 			handler,
 			{
-				treatVertTouchDragAsPageScroll: () => false,
+				treatVertTouchDragAsPageScroll: () => !this._options.handleScroll.vertTouchDrag,
 				treatHorzTouchDragAsPageScroll: () => true,
 			}
 		);
@@ -155,9 +207,11 @@ export class PriceAxisWidget implements IDestroyable {
 		this._mouseEventHandler.destroy();
 
 		this._topCanvasBinding.unsubscribeSuggestedBitmapSizeChanged(this._topCanvasSuggestedBitmapSizeChangedHandler);
+		releaseCanvas(this._topCanvasBinding.canvasElement);
 		this._topCanvasBinding.dispose();
 
 		this._canvasBinding.unsubscribeSuggestedBitmapSizeChanged(this._canvasSuggestedBitmapSizeChangedHandler);
+		releaseCanvas(this._canvasBinding.canvasElement);
 		this._canvasBinding.dispose();
 
 		if (this._priceScale !== null) {
@@ -512,8 +566,6 @@ export class PriceAxisWidget implements IDestroyable {
 		if (this._size === null || this._priceScale === null) {
 			return;
 		}
-		let center = this._size.height / 2;
-
 		const views: IPriceAxisView[] = [];
 		const orderedSources = this._priceScale.orderedSources().slice(); // Copy of array
 		const pane = this._pane;
@@ -531,8 +583,6 @@ export class PriceAxisWidget implements IDestroyable {
 			});
 		}
 
-		// we can use any, but let's use the first source as "center" one
-		const centerSource = this._priceScale.dataSources()[0];
 		const priceScale = this._priceScale;
 
 		const updateForSources = (sources: IDataSource[]) => {
@@ -545,9 +595,6 @@ export class PriceAxisWidget implements IDestroyable {
 						views.push(view);
 					}
 				});
-				if (centerSource === source && sourceViews.length > 0) {
-					center = sourceViews[0].coordinate();
-				}
 			});
 		};
 
@@ -561,13 +608,15 @@ export class PriceAxisWidget implements IDestroyable {
 			return;
 		}
 
-		this._fixLabelOverlap(views, rendererOptions, center);
+		this._fixLabelOverlap(views, rendererOptions);
 	}
 
-	private _fixLabelOverlap(views: IPriceAxisView[], rendererOptions: Readonly<PriceAxisViewRendererOptions>, center: number): void {
+	private _fixLabelOverlap(views: IPriceAxisView[], rendererOptions: Readonly<PriceAxisViewRendererOptions>): void {
 		if (this._size === null) {
 			return;
 		}
+
+		const center = this._size.height / 2;
 
 		// split into two parts
 		const top = views.filter((view: IPriceAxisView) => view.coordinate() <= center);
@@ -575,12 +624,6 @@ export class PriceAxisWidget implements IDestroyable {
 
 		// sort top from center to top
 		top.sort((l: IPriceAxisView, r: IPriceAxisView) => r.coordinate() - l.coordinate());
-
-		// share center label
-		if (top.length && bottom.length) {
-			bottom.push(top[0]);
-		}
-
 		bottom.sort((l: IPriceAxisView, r: IPriceAxisView) => l.coordinate() - r.coordinate());
 
 		for (const view of views) {
@@ -595,29 +638,8 @@ export class PriceAxisWidget implements IDestroyable {
 			}
 		}
 
-		for (let i = 1; i < top.length; i++) {
-			const view = top[i];
-			const prev = top[i - 1];
-			const height = prev.height(rendererOptions, false);
-			const coordinate = view.coordinate();
-			const prevFixedCoordinate = prev.getFixedCoordinate();
-
-			if (coordinate > prevFixedCoordinate - height) {
-				view.setFixedCoordinate(prevFixedCoordinate - height);
-			}
-		}
-
-		for (let j = 1; j < bottom.length; j++) {
-			const view = bottom[j];
-			const prev = bottom[j - 1];
-			const height = prev.height(rendererOptions, true);
-			const coordinate = view.coordinate();
-			const prevFixedCoordinate = prev.getFixedCoordinate();
-
-			if (coordinate < prevFixedCoordinate + height) {
-				view.setFixedCoordinate(prevFixedCoordinate + height);
-			}
-		}
+		recalculateOverlapping(top, 1, this._size.height, rendererOptions);
+		recalculateOverlapping(bottom, -1, this._size.height, rendererOptions);
 	}
 
 	private _drawBackLabels(target: CanvasRenderingTarget2D): void {

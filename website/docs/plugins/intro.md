@@ -44,7 +44,7 @@ WhitespaceData interface (have a valid time property for each data point).
 
 A custom series can be added to a chart using the
 [`addCustomSeries`](../api/interfaces/IChartApi.md#addcustomseries) method
-which expects a class implementing the
+which expects an instance of a class implementing the
 [ICustomSeriesPaneView](../api/interfaces/ICustomSeriesPaneView.md) interface
 as the first argument, and an optional set of options as the second argument.
 The series can then be used just like any other series, for example you would
@@ -55,8 +55,11 @@ class MyCustomSeries {
     /* Class implementing the ICustomSeriesPaneView interface */
 }
 
+// Create an instantiated custom series.
+const customSeriesInstance = new MyCustomSeries();
+
 const chart = createChart(document.getElementById('container'));
-const myCustomSeries = chart.addCustomSeries(MyCustomSeries, {
+const myCustomSeries = chart.addCustomSeries(customSeriesInstance, {
     // options for the MyCustomSeries
     customOption: 10,
 });
@@ -136,3 +139,9 @@ const chartSeries = chart.addLineSeries();
 chartSeries.attachPrimitive(myCustomPrimitive);
 
 ```
+
+## Examples
+
+We have a few example plugins within the `plugin-examples` folder of the Lightweight Charts™️ repo: [plugin-examples](https://github.com/tradingview/lightweight-charts/tree/master/plugin-examples).
+
+You can view a demo site for these plugin examples here: [Plugin Examples Demos](https://tradingview.github.io/lightweight-charts/plugin-examples).

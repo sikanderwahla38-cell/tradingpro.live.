@@ -9,20 +9,24 @@ module.exports = [
 		name: 'CJS',
 		path: 'dist/lightweight-charts.production.cjs',
 		limit: '47.69 KB',
+		limit: '49.29 KB',
 	},
 	{
 		name: 'ESM',
 		path: 'dist/lightweight-charts.production.mjs',
 		limit: '47.64 KB',
+		limit: '49.22 KB',
 	},
 	{
 		name: 'Standalone-ESM',
 		path: 'dist/lightweight-charts.standalone.production.mjs',
 		limit: '49.37 KB',
+		limit: '50.94 KB',
 	},
 	{
 		name: 'Standalone',
 		path: 'dist/lightweight-charts.standalone.production.js',
 		limit: '49.41 KB',
+		limit: '50.98 KB',
 	},
 ];

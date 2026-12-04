@@ -34,7 +34,7 @@ import {
 import { Logical } from '../model/time-data';
 
 import { getSeriesDataCreator } from './get-series-data-creator';
-import { IChartApiBase, MouseEventHandler, MouseEventParams } from './ichart-api';
+import { IChartApiBase, MouseEventHandler, MouseEventParams, PaneSize } from './ichart-api';
 import { IPriceScaleApi } from './iprice-scale-api';
 import { ISeriesApi } from './iseries-api';
 import { ITimeScaleApi } from './itime-scale-api';
@@ -312,6 +312,34 @@ export class ChartApi<HorzScaleItem> implements IChartApiBase<HorzScaleItem>, Da
 		return this._chartWidget.element();
 	}
 
+	public paneSize(): PaneSize {
+		const size = this._chartWidget.paneSize();
+		return {
+			height: size.height,
+			width: size.width,
+		};
+	}
+
+	public setCrosshairPosition(price: number, horizontalPosition: HorzScaleItem, seriesApi: ISeriesApi<SeriesType, HorzScaleItem>): void {
+		const series = this._seriesMap.get(seriesApi as SeriesApi<SeriesType, HorzScaleItem>);
+
+		if (series === undefined) {
+			return;
+		}
+
+		const pane = this._chartWidget.model().paneForSource(series);
+
+		if (pane === null) {
+			return;
+		}
+
+		this._chartWidget.model().setAndSaveSyntheticPosition(price, horizontalPosition, pane);
+	}
+
+	public clearCrosshairPosition(): void {
+		this._chartWidget.model().clearCurrentPosition(true);
+	}
+
 	private _addSeriesImpl<
 		TSeries extends SeriesType,
 		TData extends WhitespaceData<HorzScaleItem> = SeriesDataItemTypeMap<HorzScaleItem>[TSeries],
@@ -362,7 +390,11 @@ export class ChartApi<HorzScaleItem> implements IChartApiBase<HorzScaleItem>, Da
 			seriesData.set(this._mapSeriesToApi(series), data);
 		});
 
-		const hoveredSeries = param.hoveredSeries === undefined ? undefined : this._mapSeriesToApi(param.hoveredSeries);
+		const hoveredSeries =
+			param.hoveredSeries === undefined ||
+			!this._seriesMapReversed.has(param.hoveredSeries)
+				? undefined
+				: this._mapSeriesToApi(param.hoveredSeries);
 
 		return {
 			time: param.originalTime as HorzScaleItem,
