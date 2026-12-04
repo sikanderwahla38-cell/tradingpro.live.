@@ -9,7 +9,7 @@ export function optimalCandlestickWidth(barSpacing: number, pixelRatio: number):
 	if (barSpacing >= barSpacingSpecialCaseFrom && barSpacing <= barSpacingSpecialCaseTo) {
 		return Math.floor(barSpacingSpecialCaseCoeff * pixelRatio);
 	}
-	// coeff should be 1 on small barspacing and go to 0.8 while groing bar spacing
+	// coeff should be 1 on small barspacing and go to 0.8 while bar spacing grows
 	const barSpacingReducingCoeff = 0.2;
 	const coeff = 1 - barSpacingReducingCoeff * Math.atan(Math.max(barSpacingSpecialCaseTo, barSpacing) - barSpacingSpecialCaseTo) / (Math.PI * 0.5);
 	const res = Math.floor(barSpacing * coeff * pixelRatio);
