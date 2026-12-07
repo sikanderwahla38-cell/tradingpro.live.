@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TradingPRO | Owner Chart</title>
+<style>
+:root{color-scheme:dark;font:14px system-ui,sans-serif;background:#131722;color:#dde4ef}body{margin:0;display:flex;flex-direction:column;height:100dvh}.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px}h1{font-size:15px;margin:0 10px 0 0}button{background:#202734;color:inherit;border:1px solid #364456;border-radius:4px;padding:5px 9px;cursor:pointer}button[aria-pressed=true]{border-color:#54a69c;color:#acf3e8}#chart{flex:1;min-height:0}.tradingview-widget-container{height:100%;display:flex;flex-direction:column}.tradingview-widget-container__widget{flex:1;min-height:0}.tradingview-widget-copyright{text-align:center;padding:4px;font-size:12px}.tradingview-widget-copyright a{color:#bdceec}
+</style><script type="module" src="./owner-terminal.js"></script><link rel="stylesheet" href="./owner-terminal.css"></head>
+<body>
+
+<header class="owner-header">
+  <strong class="owner-brand">Trading<span>PRO</span></strong>
+  <div id="quick-orders" role="group" aria-label="Paper trade quotes">
+    <button type="button" class="trade-sell" data-order="sell" aria-haspopup="dialog" disabled>Sell <strong id="header-sell-price">—</strong></button>
+    <button type="button" class="trade-buy" data-order="buy" aria-haspopup="dialog" disabled>Buy <strong id="header-buy-price">—</strong></button>
+  </div>
+  <nav id="owner-markets" aria-label="Quick markets">
+    <button type="button" data-symbol="COINBASE:BTCUSD">BTC/USD</button>
+    <button type="button" data-symbol="COINBASE:ETHUSD">ETH/USD</button>
+    <button type="button" data-symbol="FX:EURUSD">EUR/USD</button>
+    <button type="button" data-symbol="OANDA:XAUUSD">XAU/USD</button>
+  </nav>
+  <button type="button" id="demo-summary" class="demo-summary" aria-controls="paper"><span>TRAD</span><strong id="header-cash">—</strong><strong id="header-pnl">—</strong></button>
+</header>
+<div class="workspace">
+<main id="chart" aria-label="Market chart"></main>
+<aside id="panel" aria-label="Chart tools" hidden>
+<button type="button" id="close-panel" class="close-panel" aria-label="Close chart panel">×</button>
+<section id="watch" hidden><h2>Watchlist</h2>
+<form id="watch-form"><label for="ticker">Add symbol</label><input id="ticker" list="feed-symbols" placeholder="Search symbol" required maxlength="45"><button>Add</button></form><datalist id="feed-symbols"></datalist>
+<div class="wl-cols" aria-hidden="true"><span>Symbol</span><span>Last</span><span>Chg</span><span>Chg%</span></div><ul id="watch-items" aria-label="Watchlist symbols"></ul></section>
+</aside>
+<dialog id="order-ticket" aria-labelledby="ticket-symbol">
+<form id="order">
+  <header class="trade-dialog-head"><h2 id="ticket-symbol"></h2><button type="button" data-close="order-ticket" aria-label="Close order ticket">×</button></header>
+  <div class="trade-dialog-body">
+    <div class="order-actions" role="group" aria-label="Order side">
+      <button type="button" id="sell" data-ticket-side="sell">Sell <strong id="sell-price">—</strong></button>
+      <button type="button" id="buy" data-ticket-side="buy">Buy <strong id="buy-price">—</strong></button>
+    </div>
+    <div class="order-modes" role="group" aria-label="Order timing">
+      <button type="button" data-mode="market" aria-pressed="true">Market</button>
+      <button type="button" data-mode="pending" aria-pressed="false">Pending</button>
+    </div>
+    <label id="order-type-row" hidden>Pending order type <select id="order-type"><option value="limit">Limit order</option><option value="stop">Stop order</option></select></label>
+    <label id="trigger-row" hidden>Trigger price <input id="trigger-price" type="number" min="0.000001" step="any"></label>
+    <label for="size">Volume <span id="contract-size"></span></label><input id="size" type="number" min="0.000001" step="any" required>
+    <label for="take-profit">Take profit</label><input id="take-profit" type="number" min="0.000001" step="any" placeholder="Optional">
+    <label for="stop-loss">Stop loss</label><input id="stop-loss" type="number" min="0.000001" step="any" placeholder="Optional">
+    <p id="margin-estimate"></p>
+    <p id="ticket-error" role="status"></p>
+    <button id="confirm-order" type="submit"></button>
+    <button type="button" data-close="order-ticket">Cancel</button>
+  </div>
+</form>
+</dialog>
+<dialog id="exit-editor" aria-labelledby="exit-title">
+<form id="edit-exits">
+  <header class="trade-dialog-head"><h2 id="exit-title">Edit take profit and stop loss</h2><button type="button" data-close="exit-editor" aria-label="Close exit editor">×</button></header>
+  <div class="trade-dialog-body">
+    <label for="edit-take">Take profit</label><input id="edit-take" type="number" min="0.000001" step="any" placeholder="Optional">
+    <label for="edit-stop">Stop loss</label><input id="edit-stop" type="number" min="0.000001" step="any" placeholder="Optional">
+    <p id="exit-error" role="status"></p>
+    <button type="submit">Confirm TP/SL</button>
+    <button type="button" data-close="exit-editor">Cancel</button>
+  </div>
+</form>
+</dialog>
+<dialog id="settings" aria-labelledby="settings-title">
+<form id="chart-settings" method="dialog">
+<header class="cs-head"><h2 id="settings-title">Chart settings</h2><button type="submit" value="cancel" aria-label="Close chart settings">×</button></header>
+<div class="cs-body"><nav class="cs-sidebar" aria-label="Settings sections">
+<button type="button" data-settings-tab="symbol">Symbol</button>
+<button type="button" data-settings-tab="status">Status line</button>
+<button type="button" data-settings-tab="scales">Scales and lines</button>
+<button type="button" data-settings-tab="canvas">Canvas and tools</button>
+<button type="button" data-settings-tab="trading">Trading</button>
+</nav><div class="cs-content">
+<section data-settings-page="symbol"><h3>General</h3>
+
+<label>Default interval <select id="interval"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="60">1 hour</option><option value="240">4 hours</option><option value="D">1 day</option></select></label>
+<label>Time zone <select id="timezone"><option value="Etc/UTC">UTC</option><option value="Asia/Karachi">Pakistan</option><option value="Europe/London">London</option><option value="America/New_York">New York</option></select></label>
+<label>Chart type <select id="style"><option value="1">Candles</option><option value="0">Bars</option><option value="2">Line</option><option value="3">Area</option><option value="8">Heikin Ashi</option></select></label>
+</section><section data-settings-page="status"><h3>Chart information</h3>
+<label><input id="legend" type="checkbox"> Symbol description</label>
+<label><input id="volume" type="checkbox"> Volume</label>
+</section><section data-settings-page="scales"><h3>Time scale</h3>
+<label><input id="dateRanges" type="checkbox"> Date ranges</label>
+</section><section data-settings-page="canvas"><h3>Appearance</h3>
+<label>Theme <select id="theme"><option value="dark">Dark</option><option value="light">Light</option></select></label>
+<label><input id="topToolbar" type="checkbox"> Top toolbar</label>
+<label><input id="drawings" type="checkbox"> Drawing toolbar</label>
+</section><section data-settings-page="trading"><h3>General</h3>
+<label><input id="orderControls" type="checkbox" checked> Buy/sell buttons</label>
+<label for="default-size">Default order volume (lots)</label>
+<input id="default-size" type="number" min="0.000001" max="100" step="0.000001">
+</section></div></div>
+<footer class="cs-foot"><button type="submit" value="cancel" formnovalidate>Cancel</button><button type="submit" value="apply">OK</button></footer>
+</form></dialog>
+
+<nav aria-label="Chart panels" class="rail">
+<button type="button" data-panel="watch" aria-label="Watchlist" title="Watchlist" aria-expanded="false" aria-controls="panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16l-6-4-6 4z"/></svg></button>
+<button type="button" data-panel="paper" aria-label="Paper Trading" title="Paper Trading" aria-expanded="false" aria-controls="paper"><span>TRAD</span></button>
+<button type="button" id="open-chart-settings" aria-label="Settings" title="Chart and trade settings" aria-haspopup="dialog" aria-controls="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v8m-4-4h8M5 5h14v14H5z"/></svg></button>
+
+</nav>
+</div>
+<footer id="trade-dock">
+  <div class="dock-bar">
+    <button type="button" id="trade-dock-toggle" aria-expanded="false" aria-controls="paper">Paper trading <span id="position-count">(0)</span></button>
+    <p id="message" role="status"></p>
+  </div>
+  <section id="paper" aria-label="Paper trading" hidden>
+    <div class="dock-tools">
+      <div class="pt-tabs" role="group" aria-label="Paper trading views">
+        <button type="button" data-paper-tab="positions">Open Positions</button>
+        <button type="button" data-paper-tab="history">Trade History <span id="fill-count">(0)</span></button>
+      </div>
+      <button type="button" id="demo-chart-toggle" aria-pressed="false">Order chart</button>
+      <label>Order chart timeframe <select id="order-chart-timeframe"><option value="15m">15 minutes</option><option value="1h">1 hour</option><option value="4h">4 hours</option><option value="1d">1 day</option></select></label>
+    </div>
+    <p class="trade-market"><strong id="paper-symbol"></strong> <span id="quote"></span></p>
+    <dl class="account-metrics"><dt>Available funds</dt><dd id="cash"></dd><dt>Equity</dt><dd id="equity"></dd><dt>Realized P&amp;L</dt><dd id="pnl"></dd></dl>
+    <div id="paper-positions">
+      <ul id="open-positions" aria-label="Open positions"></ul><p id="empty-positions">No open demo positions</p>
+      <section aria-label="Pending orders"><h3>Pending orders</h3><ul id="pending-orders"></ul><p id="empty-pending">No pending demo orders</p></section>
+    </div>
+    <section id="paper-history" aria-label="Trade history" hidden><ul id="fills"></ul><p id="empty-fills">No demo trades yet</p></section>
+    <p class="trade-note">Demo orders and exits are monitored while this page is open. Prices and fills are simulated from the quote feed.</p>
+  </section>
+</footer>
+</body></html>

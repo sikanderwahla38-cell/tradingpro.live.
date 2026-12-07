@@ -1,0 +1,595 @@
+import { feedRequest, feedCode } from './tradingpro-feed.js';
+import { closePosition, executionPrice, exitPrice, openPosition, profit, requiredMargin, restoreAccount, settleQuote, validateExits } from './paper-account.js';
+const host = document.querySelector('#chart');
+let demoChart = null;
+
+function showMarket() {
+  for (const button of marketButtons) {
+    button.setAttribute('aria-pressed', String(button.dataset.symbol === prefs.symbol));
+  }
+  if (demoChart || prefs.symbol.startsWith('BIQUOTE:')) {
+    if (demoChart?.symbol !== feedCode(prefs.symbol)) void enableOrderChart();
+    return;
+  }
+  demoChart?.close();
+  demoChart = null;
+  document.getElementById('demo-chart-toggle').setAttribute('aria-pressed', 'false');
+  const container = document.createElement('div');
+  container.className = 'tradingview-widget-container';
+  const widget = document.createElement('div');
+  widget.className = 'tradingview-widget-container__widget';
+  const credit = document.createElement('div');
+  credit.className = 'tradingview-widget-copyright';
+  const link = document.createElement('a');
+  link.href = 'https://www.tradingview.com/';
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.textContent = 'Charts by TradingView';
+  credit.append(link);
+  const script = document.createElement('script');
+  script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
+  script.async = true;
+  script.textContent = JSON.stringify({
+    autosize: true, symbol: prefs.symbol, interval: prefs.interval, timezone: prefs.timezone,
+    theme: prefs.theme, style: prefs.style, locale: 'en', allow_symbol_change: true,
+    hide_side_toolbar: !prefs.drawings, withdateranges: prefs.dateRanges,
+    hide_top_toolbar: !prefs.topToolbar, hide_volume: !prefs.volume, hide_legend: !prefs.legend,
+  });
+  container.append(widget, credit, script);
+  host.replaceChildren(container);
+}
+
+
+const $ = id => document.getElementById(id);
+function load(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+}
+const prefs = { symbol:'OANDA:XAUUSD', theme:'light', interval:'15', drawings:true, timezone:'Etc/UTC', style:'1', topToolbar:true, dateRanges:true, volume:true, legend:true, ...load('tv-owner-settings', {}) };
+const marketNames = {
+  'OANDA:XAUUSD': 'Gold Spot vs US Dollar', 'COINBASE:BTCUSD': 'Bitcoin vs US Dollar',
+  'COINBASE:ETHUSD': 'Ethereum vs US Dollar', 'FX:EURUSD': 'Euro vs US Dollar',
+  'FX:GBPUSD': 'British Pound vs US Dollar', 'FX:USDJPY': 'US Dollar vs Japanese Yen',
+  'TVC:USOIL': 'WTI Crude Oil', 'TVC:DJI': 'Dow Jones Industrial Average',
+  'NASDAQ:NDX': 'Nasdaq 100 Index', 'TVC:US10Y': 'US 10-Year Treasury Yield'
+};
+let watchlist = load('tv-owner-watch', Object.keys(marketNames));
+const marketButtons = document.querySelectorAll('#owner-markets [data-symbol]');
+for (const button of marketButtons) button.addEventListener('click', () => {
+  if (prefs.symbol === button.dataset.symbol) return;
+  prefs.symbol = button.dataset.symbol;
+  applySettings();
+  renderWatchlist();
+});
+const panels = [...document.querySelectorAll('[data-panel]')];
+
+function showPanel(name) {
+  $('watch').hidden = name !== 'watch';
+  $('panel').hidden = name !== 'watch';
+  document.querySelector('[data-panel="watch"]').setAttribute('aria-expanded', String(name === 'watch'));
+}
+function togglePaper() {
+  $('paper').hidden = !$('paper').hidden;
+  for (const button of [$('demo-summary'), $('trade-dock-toggle'), document.querySelector('[data-panel="paper"]')]) {
+    button.setAttribute('aria-expanded', String(!$('paper').hidden));
+  }
+}
+for (const button of panels) button.addEventListener('click', () => {
+  if (button.dataset.panel === 'paper') togglePaper();
+  else showPanel($('watch').hidden ? 'watch' : '');
+});
+$('demo-summary').addEventListener('click', togglePaper);
+$('trade-dock-toggle').addEventListener('click', togglePaper);
+$('close-panel').addEventListener('click', () => {
+  showPanel('');
+  document.querySelector('[data-panel="watch"]').focus();
+});
+showPanel('');
+
+function applySettings() {
+  localStorage.setItem('tv-owner-settings', JSON.stringify(prefs));
+  showMarket();
+  selectPaperSymbol();
+}
+const chartFields = ['theme', 'interval', 'timezone', 'style', 'drawings', 'topToolbar', 'dateRanges', 'volume', 'legend'];
+const orderControls = $('orderControls');
+const settingsDialog = $('settings');
+const settingsTabs = document.querySelectorAll('[data-settings-tab]');
+const settingsPages = document.querySelectorAll('[data-settings-page]');
+function selectSettingsPage(name) {
+  for (const tab of settingsTabs) tab.setAttribute('aria-pressed', String(tab.dataset.settingsTab === name));
+  for (const page of settingsPages) {
+    page.hidden = page.dataset.settingsPage !== name;
+    for (const input of page.querySelectorAll('input, select')) input.disabled = page.hidden;
+  }
+}
+for (const tab of settingsTabs) tab.addEventListener('click', () => selectSettingsPage(tab.dataset.settingsTab));
+function syncOrderControls() {
+  $('quick-orders').hidden = !load('owner-show-order-controls', true);
+}
+syncOrderControls();
+$('open-chart-settings').addEventListener('click', () => {
+  for (const id of chartFields) {
+    const field = $(id);
+    if (field.type === 'checkbox') field.checked = prefs[id];
+    else field.value = prefs[id];
+  }
+  orderControls.checked = load('owner-show-order-controls', true);
+  defaultSize.value = String(load('owner-paper-default-lots', 0.01));
+  selectSettingsPage('symbol');
+  settingsDialog.showModal();
+});
+$('chart-settings').addEventListener('submit', event => {
+  if (event.submitter?.value !== 'apply') return;
+  if (!Number.isFinite(defaultSize.valueAsNumber) || defaultSize.valueAsNumber < 0.000001 || defaultSize.valueAsNumber > 100) {
+    event.preventDefault();
+    selectSettingsPage('trading');
+    defaultSize.reportValidity();
+    return;
+  }
+  for (const id of chartFields) {
+    const field = $(id);
+    prefs[id] = field.type === 'checkbox' ? field.checked : field.value;
+  }
+  localStorage.setItem('owner-show-order-controls', JSON.stringify(orderControls.checked));
+  localStorage.setItem('owner-paper-default-lots', JSON.stringify(defaultSize.valueAsNumber));
+  orderSize.value = defaultSize.value;
+  syncOrderControls();
+  applySettings();
+});
+
+const paperTabs = document.querySelectorAll('[data-paper-tab]');
+function selectPaperView(view) {
+  for (const tab of paperTabs) tab.setAttribute('aria-pressed', String(tab.dataset.paperTab === view));
+  $('paper-positions').hidden = view !== 'positions';
+  $('paper-history').hidden = view !== 'history';
+}
+for (const tab of paperTabs) tab.addEventListener('click', () => selectPaperView(tab.dataset.paperTab));
+selectPaperView('positions');
+
+function renderWatchlist() {
+  localStorage.setItem('tv-owner-watch', JSON.stringify(watchlist));
+  $('watch-items').replaceChildren(...watchlist.map(symbol => {
+    const row = document.createElement('li');
+    const select = document.createElement('button');
+    select.className = 'wl-symbol';
+    const name = document.createElement('strong');
+    name.textContent = symbol.split(':').at(-1);
+    const description = document.createElement('small');
+    description.textContent = marketNames[symbol] || symbol;
+    select.append(name, description);
+    select.setAttribute('aria-pressed', String(prefs.symbol === symbol));
+    select.onclick = () => { prefs.symbol = symbol; applySettings(); renderWatchlist(); };
+    const remove = document.createElement('button');
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', 'Remove ' + symbol);
+    remove.onclick = () => { watchlist = watchlist.filter(item => item !== symbol); renderWatchlist(); };
+    const cells = ['last', 'change', 'percent'].map(key => {
+      const cell = document.createElement('span');
+      cell.dataset.quote = key;
+      cell.textContent = '—';
+      return cell;
+    });
+    row.dataset.market = symbol;
+    row.append(select, ...cells, remove);
+    return row;
+  }));
+  document.dispatchEvent(new Event('owner-watchlist-rendered'));
+}
+$('watch-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const field = $('ticker');
+  const input = field.value.trim().toUpperCase();
+  const value = input.includes(':') ? input : 'BIQUOTE:' + input;
+  if (!/^[A-Z0-9._-]+:[A-Z0-9._!/-]+$/.test(value)) {
+    field.setCustomValidity('Enter a symbol, for example XAUUSD.');
+    field.reportValidity();
+    return;
+  }
+  if (!watchlist.includes(value)) watchlist.push(value);
+  field.value = '';
+  renderWatchlist();
+});
+$('ticker').addEventListener('input', event => event.target.setCustomValidity(''));
+renderWatchlist();
+
+let paperSymbol = feedCode(prefs.symbol);
+let demoKey = paperKey(paperSymbol);
+let quote = null;
+let selectedPosition = null;
+let chartRequest = 0;
+let chartTarget = null;
+let editing = null;
+let orderSide = 'buy';
+let orderMode = 'market';
+let submittingOrder = false;
+let polling = false;
+let pollAgain = false;
+const orderSize = $('size');
+const defaultSize = $('default-size');
+const priceFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 6 });
+const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const priceText = value => value == null ? '—' : priceFormat.format(value);
+const signedMoney = value => (value >= 0 ? '+' : '') + money.format(value);
+const message = text => { $('message').textContent = text; };
+
+function paperKey(symbol) {
+  return symbol === 'BTCUSD' ? 'owner-btc-paper-v1' : 'owner-paper-v1:' + symbol;
+}
+function contractSize(symbol) {
+  if (symbol === 'XAUUSD') return 100;
+  if (/^(EUR|GBP|AUD|NZD)USD$/.test(symbol)) return 100000;
+  return 1;
+}
+function fresh(value = quote) {
+  return !!value && Date.now() - value.time < 30000;
+}
+function getAccount(key = demoKey) {
+  return restoreAccount(load(key, null));
+}
+function savePaper(account, key) {
+  localStorage.setItem(key, JSON.stringify(account));
+}
+function withPaperAccount(key, action) {
+  return navigator.locks ? navigator.locks.request(key, action) : action();
+}
+function actionButton(label, action) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = label;
+  button.onclick = action;
+  return button;
+}
+function selectPaperSymbol() {
+  const next = feedCode(prefs.symbol);
+  if (next === paperSymbol) return;
+  paperSymbol = next;
+  demoKey = paperKey(next);
+  selectedPosition = null;
+  quote = null;
+  message('');
+  repaint();
+  void pollQuotes();
+}
+function repaintWatchlistQuote() {
+  for (const row of $('watch-items').children) {
+    const last = row.querySelector('[data-quote="last"]');
+    if (last && feedCode(row.dataset.market) === paperSymbol) last.textContent = fresh() ? priceText(quote.price) : '—';
+  }
+}
+document.addEventListener('owner-watchlist-rendered', repaintWatchlistQuote);
+
+function repaint() {
+  repaintWatchlistQuote();
+  const account = getAccount();
+  const current = fresh();
+  const totalPnl = current ? account.positions.reduce((sum, position) => sum + profit(position, exitPrice(position, quote)), 0) : 0;
+  const reserved = account.positions.reduce((sum, position) => sum + position.margin, 0);
+  for (const side of ['buy', 'sell']) {
+    const price = current ? priceText(executionPrice(side, quote)) : '—';
+    $(side + '-price').textContent = price;
+    $('header-' + side + '-price').textContent = price;
+    document.querySelector('[data-order="' + side + '"]').disabled = !current;
+  }
+  $('cash').textContent = money.format(account.cash);
+  $('header-cash').textContent = money.format(account.cash);
+  $('header-pnl').textContent = 'P&L ' + signedMoney(account.realized + totalPnl);
+  $('header-pnl').classList.toggle('negative', account.realized + totalPnl < 0);
+  $('position-count').textContent = '(' + account.positions.length + ')';
+  $('fill-count').textContent = '(' + account.history.length + ')';
+  $('paper-symbol').textContent = paperSymbol;
+  $('equity').textContent = current || !account.positions.length ? money.format(account.cash + reserved + totalPnl) : '—';
+  $('pnl').textContent = money.format(account.realized);
+  $('quote').textContent = current ? 'Indicative feed · demo fills' : 'Waiting for a fresh quote…';
+  if (!account.positions.some(position => position.id === selectedPosition)) {
+    selectedPosition = account.positions.at(-1)?.id ?? null;
+  }
+  const focusedList = document.activeElement?.closest('#open-positions, #pending-orders');
+  if (!focusedList) repaintLists(account, current);
+  const position = account.positions.find(item => item.id === selectedPosition);
+  if (demoChart?.symbol === paperSymbol) {
+    const draft = editing && editing.key === demoKey && editing.id === position?.id ? editing.draft : null;
+    const details = position && { ...position, ...draft, pnl: current ? profit(position, exitPrice(position, quote)) : null };
+    if (current) demoChart.update(quote);
+    demoChart.renderPlan(details);
+  }
+  if ($('order-ticket').open) repaintTicket();
+}
+
+function repaintLists(account, current) {
+  $('empty-positions').hidden = account.positions.length > 0;
+  $('empty-pending').hidden = account.pending.length > 0;
+  $('empty-fills').hidden = account.history.length > 0;
+  $('open-positions').replaceChildren(...account.positions.map(position => {
+    const row = document.createElement('li');
+    const details = document.createElement('span');
+    const lots = position.lots ?? position.quantity / contractSize(paperSymbol);
+    details.textContent = position.side.toUpperCase() + ' ' + priceText(lots) + ' lots @ ' + priceText(position.entry)
+      + ' · TP ' + priceText(position.take) + ' · SL ' + priceText(position.stop)
+      + (current ? ' · P&L ' + signedMoney(profit(position, exitPrice(position, quote))) : '');
+    row.append(details, actionButton('Show on chart', () => {
+      selectedPosition = position.id;
+      void enableOrderChart();
+      repaint();
+    }), actionButton('Edit TP/SL', () => openExitEditor(position.id)), actionButton('Close demo trade', async () => {
+      const key = demoKey;
+      try {
+        await withPaperAccount(key, () => {
+          if (key !== demoKey || !fresh()) throw Error('Wait for a fresh quote to close this position.');
+          const latest = getAccount(key);
+          const target = latest.positions.find(item => item.id === position.id);
+          if (!target) throw Error('This position is already closed.');
+          closePosition(latest, target, quote, 'Manual close');
+          savePaper(latest, key);
+        });
+        $('trade-dock-toggle').focus();
+        message('Demo position closed.');
+      } catch (error) { message(error.message); }
+      repaint();
+    }));
+    return row;
+  }));
+  $('pending-orders').replaceChildren(...account.pending.map(order => {
+    const row = document.createElement('li');
+    row.append(order.side.toUpperCase() + ' ' + order.type + ' @ ' + priceText(order.trigger), actionButton('Cancel', async () => {
+      const key = demoKey;
+      await withPaperAccount(key, () => {
+        const latest = getAccount(key);
+        latest.pending = latest.pending.filter(item => item.id !== order.id);
+        savePaper(latest, key);
+      });
+      $('trade-dock-toggle').focus();
+      message('Pending order canceled.');
+      repaint();
+    }));
+    return row;
+  }));
+  $('fills').replaceChildren(...account.history.map(fill => {
+    const item = document.createElement('li');
+    item.textContent = new Date(fill.time).toLocaleString() + ' · ' + fill.side.toUpperCase() + ' ' + priceText(fill.quantity)
+      + ' units @ ' + priceText(fill.price) + (fill.reason ? ' · ' + fill.reason : '')
+      + (Number.isFinite(fill.pnl) ? ' · ' + signedMoney(fill.pnl) : '');
+    return item;
+  }));
+}
+
+async function getQuote(symbol) {
+  const data = await feedRequest(encodeURIComponent(symbol) + '?allowStale=false', AbortSignal.timeout(4500));
+  const time = Math.min(Date.parse(data.timestamp ?? data.lastQuoteAt), Date.now());
+  const price = Number(data.mid);
+  const bid = Number(data.bid);
+  const ask = Number(data.ask);
+  if (data.stale || data.marketState !== 'open' || !(bid > 0 && bid <= price && price <= ask) || !Number.isFinite(ask) || !Number.isFinite(time)) return null;
+  return { time, price, bid, ask };
+}
+
+function monitoredSymbols() {
+  const symbols = new Set([paperSymbol]);
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key !== paperKey('BTCUSD') && !key?.startsWith('owner-paper-v1:')) continue;
+    const account = getAccount(key);
+    if (account.positions.some(item => item.take || item.stop) || account.pending.length) {
+      symbols.add(key === paperKey('BTCUSD') ? 'BTCUSD' : key.slice('owner-paper-v1:'.length));
+    }
+  }
+  return symbols;
+}
+
+async function pollQuotes() {
+  if (polling) { pollAgain = true; return; }
+  polling = true;
+  try {
+    await Promise.allSettled([...monitoredSymbols()].map(async symbol => {
+      const key = paperKey(symbol);
+      const next = await getQuote(symbol).catch(() => null);
+      await withPaperAccount(key, () => {
+        if (symbol === paperSymbol) quote = next;
+        if (!fresh(next)) return;
+        const account = getAccount(key);
+        const settled = settleQuote(account, next, Date.now());
+        if (settled.closed.length || settled.opened.length || settled.rejected.length) savePaper(account, key);
+        if (symbol !== paperSymbol) return;
+        if (settled.opened.length) {
+          selectedPosition = settled.opened.at(-1).id;
+          void enableOrderChart();
+        }
+        if (settled.closed.length) message('Demo trade closed · ' + settled.closed.join(', '));
+        else if (settled.opened.length) message('Pending demo order filled.');
+        else if (settled.rejected.length) message('Demo order rejected. ' + settled.rejected[0]);
+      });
+    }));
+  } finally {
+    polling = false;
+    repaint();
+    if (pollAgain) { pollAgain = false; void pollQuotes(); }
+  }
+}
+
+async function loadFeedSymbols() {
+  try {
+    const data = await feedRequest('symbols', AbortSignal.timeout(12000));
+    const names = new Map(data.filter(item => item.hasData && item.isActive).map(item => [item.name, item.description]));
+    $('feed-symbols').replaceChildren(...[...names].sort().map(([name, description]) => new Option(description || name, name)));
+  } catch (error) { console.warn('TradingPRO symbol search unavailable', error); }
+}
+
+function repaintTicket() {
+  for (const button of document.querySelectorAll('[data-ticket-side]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.ticketSide === orderSide));
+  }
+  for (const button of document.querySelectorAll('[data-mode]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.mode === orderMode));
+  }
+  const pending = orderMode === 'pending';
+  $('order-type-row').hidden = $('trigger-row').hidden = !pending;
+  $('trigger-price').required = pending;
+  const lots = orderSize.valueAsNumber;
+  const price = pending ? $('trigger-price').valueAsNumber : fresh() ? executionPrice(orderSide, quote) : NaN;
+  const contract = contractSize(paperSymbol);
+  $('contract-size').textContent = 'Lots · 1 lot = ' + contract.toLocaleString('en-US') + (paperSymbol === 'XAUUSD' ? ' oz' : ' units');
+  const estimate = requiredMargin(price, lots * contract);
+  $('margin-estimate').textContent = Number.isFinite(estimate) ? 'Estimated demo margin ' + money.format(estimate) + ' (10%)' : '';
+  const confirm = $('confirm-order');
+  confirm.dataset.side = orderSide;
+  confirm.textContent = 'Confirm ' + (orderSide === 'buy' ? 'Buy' : 'Sell') + (lots > 0 ? ' · ' + priceText(lots) + ' lots' : '');
+  confirm.disabled = submittingOrder || !fresh();
+}
+function openTicket(side) {
+  orderSide = side;
+  orderMode = 'market';
+  $('order').reset();
+  orderSize.value = String(load('owner-paper-default-lots', 0.01));
+  $('ticket-symbol').textContent = paperSymbol;
+  $('ticket-error').textContent = '';
+  repaintTicket();
+  $('order-ticket').showModal();
+  orderSize.focus();
+}
+for (const button of document.querySelectorAll('[data-order]')) button.onclick = () => openTicket(button.dataset.order);
+for (const button of document.querySelectorAll('[data-ticket-side]')) button.onclick = () => {
+  orderSide = button.dataset.ticketSide;
+  $('ticket-error').textContent = '';
+  repaintTicket();
+};
+for (const button of document.querySelectorAll('[data-mode]')) button.onclick = () => {
+  orderMode = button.dataset.mode;
+  $('ticket-error').textContent = '';
+  repaintTicket();
+};
+for (const button of document.querySelectorAll('[data-close]')) button.onclick = () => $(button.dataset.close).close();
+$('order').addEventListener('input', repaintTicket);
+$('order').addEventListener('submit', async event => {
+  event.preventDefault();
+  const key = demoKey;
+  const lots = orderSize.valueAsNumber;
+  const quantity = lots * contractSize(paperSymbol);
+  const type = orderMode === 'market' ? 'market' : $('order-type').value;
+  const trigger = $('trigger-price').valueAsNumber;
+  const order = {
+    id: crypto.randomUUID(), side: orderSide, type, trigger, quantity, lots,
+    exits: { take: $('take-profit').valueAsNumber || null, stop: $('stop-loss').valueAsNumber || null },
+  };
+  const confirm = $('confirm-order');
+  if (confirm.disabled) return;
+  submittingOrder = true;
+  confirm.disabled = true;
+  try {
+    const position = await withPaperAccount(key, () => {
+      if (key !== demoKey || !fresh()) throw Error('Wait for a fresh quote.');
+      const account = getAccount(key);
+      let result;
+      if (type === 'market') result = openPosition(account, order, quote);
+      else {
+        if (!(quantity > 0 && trigger > 0) || !Number.isFinite(quantity) || !Number.isFinite(trigger)) throw Error('Enter a valid trigger and volume.');
+        const current = executionPrice(order.side, quote);
+        const below = (type === 'limit') === (order.side === 'buy');
+        if (below ? trigger >= current : trigger <= current) throw Error('Set the trigger ' + (below ? 'below' : 'above') + ' the current price.');
+        validateExits(order.side, order.exits, trigger);
+        if (requiredMargin(trigger, quantity) > account.cash) throw Error('Insufficient available demo margin.');
+        account.pending.push(order);
+      }
+      savePaper(account, key);
+      return result;
+    });
+    $('order-ticket').close();
+    if (position) {
+      selectedPosition = position.id;
+      void enableOrderChart();
+    }
+    message(position ? 'Demo ' + order.side + ' filled at ' + priceText(position.entry) + '.' : 'Pending demo order placed.');
+  } catch (error) { $('ticket-error').textContent = error.message; }
+  finally { submittingOrder = false; }
+  repaint();
+});
+
+function openExitEditor(id, kind, price) {
+  if ($('exit-editor').open) return;
+  const position = getAccount().positions.find(item => item.id === id);
+  if (!position) return;
+  selectedPosition = id;
+  const draft = { take: position.take, stop: position.stop };
+  if (kind) draft[kind] = price;
+  editing = { key: demoKey, id, draft };
+  $('edit-take').value = draft.take ?? '';
+  $('edit-stop').value = draft.stop ?? '';
+  $('exit-error').textContent = '';
+  $('exit-editor').showModal();
+  $(kind === 'stop' ? 'edit-stop' : 'edit-take').focus();
+  repaint();
+}
+function updateDraft() {
+  if (!editing) return;
+  editing.draft = { take: $('edit-take').valueAsNumber || null, stop: $('edit-stop').valueAsNumber || null };
+  repaint();
+}
+$('edit-exits').addEventListener('input', updateDraft);
+$('exit-editor').addEventListener('close', () => { editing = null; repaint(); });
+$('edit-exits').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!editing || event.submitter.disabled) return;
+  const { key, id, draft } = editing;
+  event.submitter.disabled = true;
+  try {
+    await withPaperAccount(key, () => {
+      if (key !== demoKey || !fresh()) throw Error('Wait for a fresh quote before updating exits.');
+      const account = getAccount(key);
+      const position = account.positions.find(item => item.id === id);
+      if (!position) throw Error('This position is already closed.');
+      validateExits(position.side, draft, exitPrice(position, quote));
+      Object.assign(position, draft);
+      savePaper(account, key);
+    });
+    $('exit-editor').close();
+    message('Demo take profit and stop loss updated.');
+  } catch (error) { $('exit-error').textContent = error.message; }
+  finally { event.submitter.disabled = false; }
+});
+
+$('demo-chart-toggle').addEventListener('click', () => {
+  if ((demoChart || chartTarget) && !prefs.symbol.startsWith('BIQUOTE:')) {
+    ++chartRequest;
+    chartTarget = null;
+    demoChart?.close();
+    demoChart = null;
+    showMarket();
+  } else void enableOrderChart();
+});
+$('order-chart-timeframe').addEventListener('change', () => {
+  if (demoChart || chartTarget) void enableOrderChart();
+});
+async function enableOrderChart() {
+  const symbol = feedCode(prefs.symbol);
+  const interval = $('order-chart-timeframe').value;
+  const target = symbol + ' ' + interval;
+  if (demoChart?.target === target || chartTarget === target) return;
+  chartTarget = target;
+  const request = ++chartRequest;
+  try {
+    const { openDemoChart } = await import('./demo-chart.js');
+    if (request !== chartRequest || symbol !== feedCode(prefs.symbol)) return;
+    demoChart?.close();
+    demoChart = null;
+    demoChart = openDemoChart(host, symbol, interval, openExitEditor);
+    demoChart.symbol = symbol;
+    demoChart.target = target;
+    $('demo-chart-toggle').setAttribute('aria-pressed', 'true');
+    repaint();
+  } catch {
+    if (request === chartRequest) {
+      message('The order chart could not load. Use Open Positions to edit exits.');
+      $('demo-chart-toggle').setAttribute('aria-pressed', 'false');
+    }
+  } finally {
+    if (request === chartRequest) chartTarget = null;
+  }
+}
+
+for (const id of ['open-positions', 'pending-orders']) {
+  $(id).addEventListener('focusout', () => queueMicrotask(repaint));
+}
+window.addEventListener('storage', event => { if (event.key === demoKey) repaint(); });
+showMarket();
+repaint();
+void loadFeedSymbols();
+void pollQuotes();
+setInterval(pollQuotes, 5000);
