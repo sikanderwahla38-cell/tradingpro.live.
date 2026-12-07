@@ -4,24 +4,32 @@ import { createChart, CandlestickSeries, ColorType } from 'https://cdn.jsdelivr.
 const historyLimit = 1000;
 const intervalSeconds = { '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 };
 
-export function openDemoChart(host, symbol, interval, onMove) {
+export function openDemoChart(host, symbol, interval, onMove, { overlay = false } = {}) {
   const seconds = intervalSeconds[interval];
   const title = symbol + ' · TradingPRO · ' + interval;
   const area = document.createElement('div');
   const controls = document.createElement('div');
   const canvas = document.createElement('div');
   const status = document.createElement('p');
-  area.className = 'demo-chart';
+  area.className = overlay ? 'demo-chart demo-chart-overlay' : 'demo-chart';
   controls.className = 'demo-chart-lines';
   status.className = 'demo-chart-status';
-  status.textContent = 'Loading ' + title;
+  status.textContent = overlay ? symbol + ' · Trade plan scale' : 'Loading ' + title;
+  if (overlay) canvas.setAttribute('aria-hidden', 'true');
   area.append(canvas, controls, status);
-  host.replaceChildren(area);
-  const chart = createChart(canvas, {
-    autoSize: true,
-    layout: { background: {type:ColorType.Solid,color:'#fbfcfe'}, textColor:'#263449' },
-    timeScale: {timeVisible:true},
-  });
+  if (overlay) host.append(area);
+  else host.replaceChildren(area);
+  let chart;
+  try {
+    chart = createChart(canvas, {
+      autoSize: true,
+      layout: { background: {type:ColorType.Solid,color:'#fbfcfe'}, textColor:'#263449' },
+      timeScale: {timeVisible:true},
+    });
+  } catch (error) {
+    area.remove();
+    throw error;
+  }
   let plan = null;
   let dragging = false;
   const candles = chart.addSeries(CandlestickSeries, {
@@ -61,11 +69,11 @@ export function openDemoChart(host, symbol, interval, onMove) {
       candles.setData(bars);
       latest = bars.at(-1);
       ready = true;
-      status.textContent = title + ' · ' + bars.length + ' candles';
+      if (!overlay) status.textContent = title + ' · ' + bars.length + ' candles';
       if (bars.length > 120) chart.timeScale().setVisibleLogicalRange({from:bars.length - 120,to:bars.length + 3});
       else chart.timeScale().fitContent();
     }).catch(() => {
-      if (!abort.signal.aborted) status.textContent = symbol + ' candle history unavailable';
+      if (!abort.signal.aborted) status.textContent = overlay ? symbol + ' · Plan scale unavailable' : symbol + ' candle history unavailable';
     });
 
   function renderPlan(next) {
@@ -74,6 +82,7 @@ export function openDemoChart(host, symbol, interval, onMove) {
     const signature = value => value && [value.id, value.entry, value.take, value.stop].join(':');
     const unchanged = signature(plan) === signature(next);
     plan = next;
+    if (overlay) status.hidden = !plan;
     if (unchanged && plan && lines.length) {
       lines[0].handle.textContent = entryLabel();
       return;
@@ -94,6 +103,13 @@ export function openDemoChart(host, symbol, interval, onMove) {
       const item = { line, handle, price:row.price, kind:row.kind };
       handle.type = 'button';
       handle.className = 'plan-handle plan-' + row.kind;
+      const guide = overlay ? document.createElement('div') : null;
+      if (guide) {
+        guide.className = 'plan-guide plan-guide-' + row.kind;
+        guide.style.setProperty('--handle-color', row.color);
+        controls.append(guide);
+      }
+      item.guide = guide;
       handle.style.setProperty('--handle-color', row.color);
       handle.textContent = row.kind === 'entry' ? entryLabel() : title + '  ' + number(row.price);
       handle.setAttribute('aria-label', row.kind === 'entry' ? 'Edit position exits' : 'Drag or edit ' + title + ' at ' + number(row.price));
@@ -153,6 +169,10 @@ export function openDemoChart(host, symbol, interval, onMove) {
       const y = candles.priceToCoordinate(item.price);
       coordinates[item.kind] = y;
       item.handle.hidden = y === null || !Number.isFinite(y) || limit < 20;
+      if (item.guide) {
+        item.guide.hidden = item.handle.hidden || y < 0 || y > limit;
+        if (!item.guide.hidden) item.guide.style.top = y + 'px';
+      }
       if (!item.handle.hidden) {
         const handleY = Math.min(limit - 10, Math.max(11, y));
         item.handle.style.top = handleY + 'px';
@@ -190,6 +210,6 @@ export function openDemoChart(host, symbol, interval, onMove) {
         : {time,open:price,high:price,low:price,close:price};
       candles.update(latest);
     },
-    close() { destroyed = true; abort.abort(); cancelAnimationFrame(frame); chart.remove(); },
+    close() { destroyed = true; abort.abort(); cancelAnimationFrame(frame); chart.remove(); area.remove(); },
   };
 }

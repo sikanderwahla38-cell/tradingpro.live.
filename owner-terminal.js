@@ -2,18 +2,20 @@ import { feedRequest, feedCode } from './tradingpro-feed.js';
 import { closePosition, executionPrice, exitPrice, openPosition, profit, requiredMargin, restoreAccount, settleQuote, validateExits } from './paper-account.js';
 const host = document.querySelector('#chart');
 let demoChart = null;
+let showTradePlan = false;
 
 function showMarket() {
   for (const button of marketButtons) {
     button.setAttribute('aria-pressed', String(button.dataset.symbol === prefs.symbol));
   }
-  if (demoChart || prefs.symbol.startsWith('BIQUOTE:')) {
-    if (demoChart?.symbol !== feedCode(prefs.symbol)) void enableOrderChart();
+  const feedOnly = prefs.symbol.startsWith('BIQUOTE:');
+  closeOrderChart();
+  $('demo-chart-toggle').textContent = feedOnly ? 'Order chart' : 'Trade plan';
+  if (feedOnly) {
+    host.replaceChildren();
+    void enableOrderChart();
     return;
   }
-  demoChart?.close();
-  demoChart = null;
-  document.getElementById('demo-chart-toggle').setAttribute('aria-pressed', 'false');
   const container = document.createElement('div');
   container.className = 'tradingview-widget-container';
   const widget = document.createElement('div');
@@ -37,6 +39,7 @@ function showMarket() {
   });
   container.append(widget, credit, script);
   host.replaceChildren(container);
+  if (showTradePlan && getAccount(paperKey(feedCode(prefs.symbol))).positions.length) void enableOrderChart();
 }
 
 
@@ -307,8 +310,7 @@ function repaintLists(account, current) {
       + ' · TP ' + priceText(position.take) + ' · SL ' + priceText(position.stop)
       + (current ? ' · P&L ' + signedMoney(profit(position, exitPrice(position, quote))) : '');
     row.append(details, actionButton('Show on chart', () => {
-      selectedPosition = position.id;
-      void enableOrderChart();
+      revealTradePlan(position.id);
       repaint();
     }), actionButton('Edit TP/SL', () => openExitEditor(position.id)), actionButton('Close demo trade', async () => {
       const key = demoKey;
@@ -389,7 +391,7 @@ async function pollQuotes() {
         const settled = settleQuote(account, next, Date.now());
         if (settled.closed.length || settled.opened.length || settled.rejected.length) savePaper(account, key);
         if (symbol !== paperSymbol) return;
-        if (settled.opened.length) selectedPosition = settled.opened.at(-1).id;
+        if (settled.opened.length) revealTradePlan(settled.opened.at(-1).id);
         if (settled.closed.length) message('Demo trade closed · ' + settled.closed.join(', '));
         else if (settled.opened.length) message('Pending demo order filled.');
         else if (settled.rejected.length) message('Demo order rejected. ' + settled.rejected[0]);
@@ -489,7 +491,7 @@ $('order').addEventListener('submit', async event => {
       return result;
     });
     $('order-ticket').close();
-    if (position) selectedPosition = position.id;
+    if (position) revealTradePlan(position.id);
     message(position ? 'Demo ' + order.side + ' filled at ' + priceText(position.entry) + '.' : 'Pending demo order placed.');
   } catch (error) { $('ticket-error').textContent = error.message; }
   finally { submittingOrder = false; }
@@ -539,22 +541,39 @@ $('edit-exits').addEventListener('submit', async event => {
   finally { event.submitter.disabled = false; }
 });
 
+function revealTradePlan(positionId) {
+  selectedPosition = positionId;
+  showTradePlan = true;
+  void enableOrderChart();
+}
+function closeOrderChart() {
+  ++chartRequest;
+  chartTarget = null;
+  demoChart?.close();
+  demoChart = null;
+  $('demo-chart-toggle').setAttribute('aria-pressed', 'false');
+}
 $('demo-chart-toggle').addEventListener('click', () => {
-  if ((demoChart || chartTarget) && !prefs.symbol.startsWith('BIQUOTE:')) {
-    ++chartRequest;
-    chartTarget = null;
-    demoChart?.close();
-    demoChart = null;
-    showMarket();
-  } else void enableOrderChart();
+  if (!prefs.symbol.startsWith('BIQUOTE:') && (demoChart || chartTarget)) {
+    showTradePlan = false;
+    closeOrderChart();
+    return;
+  }
+  if (!prefs.symbol.startsWith('BIQUOTE:') && !getAccount().positions.length) {
+    message('Open a demo position to show its trade plan.');
+    return;
+  }
+  showTradePlan = true;
+  void enableOrderChart();
 });
 $('order-chart-timeframe').addEventListener('change', () => {
   if (demoChart || chartTarget) void enableOrderChart();
 });
 async function enableOrderChart() {
   const symbol = feedCode(prefs.symbol);
+  const overlay = !prefs.symbol.startsWith('BIQUOTE:');
   const interval = $('order-chart-timeframe').value;
-  const target = symbol + ' ' + interval;
+  const target = [symbol, interval, overlay].join(' ');
   if (demoChart?.target === target || chartTarget === target) return;
   chartTarget = target;
   const request = ++chartRequest;
@@ -563,14 +582,14 @@ async function enableOrderChart() {
     if (request !== chartRequest || symbol !== feedCode(prefs.symbol)) return;
     demoChart?.close();
     demoChart = null;
-    demoChart = openDemoChart(host, symbol, interval, openExitEditor);
+    demoChart = openDemoChart(host, symbol, interval, openExitEditor, { overlay });
     demoChart.symbol = symbol;
     demoChart.target = target;
     $('demo-chart-toggle').setAttribute('aria-pressed', 'true');
     repaint();
   } catch {
     if (request === chartRequest) {
-      message('The order chart could not load. Use Open Positions to edit exits.');
+      message('The trade plan could not load. Use Open Positions to edit exits.');
       $('demo-chart-toggle').setAttribute('aria-pressed', 'false');
     }
   } finally {

@@ -149,3 +149,19 @@ h2{font-size:16px;margin:0 0 12px}label,select,input{display:block;margin:5px 0}
 /* Keep close take-profit and stop-loss handles separately clickable. */
 .demo-chart-lines .plan-stop{right:calc(14% + 159px)}
 @media(max-width:660px){.demo-chart-lines .plan-stop{right:143px}}
+
+.workspace #chart{position:relative;isolation:isolate}
+.demo-chart.demo-chart-overlay{
+  position:absolute;inset:12% 10px 12% auto;width:min(370px,62%);height:auto;
+  z-index:4;pointer-events:none;
+}
+.demo-chart-overlay>div:first-child{visibility:hidden}
+.demo-chart-overlay .demo-chart-status{
+  top:auto;bottom:0;left:auto;right:0;margin:0;padding:3px 6px;
+  border-radius:4px;background:#182131;color:#e6edf7;font-size:11px;
+}
+.demo-chart-overlay .plan-area{left:6px;right:6px;border-radius:3px}
+.demo-chart-overlay .plan-handle{right:9px;max-width:calc(100% - 18px)}
+.demo-chart-overlay .plan-stop{right:70px;max-width:calc(100% - 74px)}
+.plan-guide{position:absolute;left:6px;right:6px;border-top:1px solid var(--handle-color)}
+.demo-chart-overlay .plan-guide-entry{border-top-style:dashed}
