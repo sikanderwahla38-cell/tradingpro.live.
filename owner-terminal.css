@@ -145,3 +145,7 @@ h2{font-size:16px;margin:0 0 12px}label,select,input{display:block;margin:5px 0}
   .demo-chart-lines .plan-handle{right:78px;max-width:calc(100% - 90px)}
   .plan-area{left:35%;right:80px}
 }
+
+/* Keep close take-profit and stop-loss handles separately clickable. */
+.demo-chart-lines .plan-stop{right:calc(14% + 159px)}
+@media(max-width:660px){.demo-chart-lines .plan-stop{right:143px}}
