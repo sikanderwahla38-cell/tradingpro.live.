@@ -2,52 +2,24 @@ import { feedRequest, feedCode } from './tradingpro-feed.js';
 import { closePosition, executionPrice, exitPrice, openPosition, profit, requiredMargin, restoreAccount, settleQuote, validateExits } from './paper-account.js';
 const host = document.querySelector('#chart');
 let demoChart = null;
-let showTradePlan = false;
+let showTradePlan = true;
+
+const chartIntervals = { '1':'1m', '5':'5m', '15':'15m', '30':'30m', '60':'1h', '240':'4h', D:'1d' };
 
 function showMarket() {
   for (const button of marketButtons) {
     button.setAttribute('aria-pressed', String(button.dataset.symbol === prefs.symbol));
   }
-  const feedOnly = prefs.symbol.startsWith('BIQUOTE:');
-  closeOrderChart();
-  $('demo-chart-toggle').textContent = feedOnly ? 'Order chart' : 'Trade plan';
-  if (feedOnly) {
-    host.replaceChildren();
-    void enableOrderChart();
-    return;
-  }
-  const container = document.createElement('div');
-  container.className = 'tradingview-widget-container';
-  const widget = document.createElement('div');
-  widget.className = 'tradingview-widget-container__widget';
-  const credit = document.createElement('div');
-  credit.className = 'tradingview-widget-copyright';
-  const link = document.createElement('a');
-  link.href = 'https://www.tradingview.com/';
-  link.target = '_blank';
-  link.rel = 'noopener noreferrer';
-  link.textContent = 'Charts by TradingView';
-  credit.append(link);
-  const script = document.createElement('script');
-  script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
-  script.async = true;
-  script.textContent = JSON.stringify({
-    autosize: true, symbol: prefs.symbol, interval: prefs.interval, timezone: prefs.timezone,
-    theme: prefs.theme, style: prefs.style, locale: 'en', allow_symbol_change: true,
-    hide_side_toolbar: !prefs.drawings, withdateranges: prefs.dateRanges,
-    hide_top_toolbar: !prefs.topToolbar, hide_volume: !prefs.volume, hide_legend: !prefs.legend,
-  });
-  container.append(widget, credit, script);
-  host.replaceChildren(container);
-  if (showTradePlan && getAccount(paperKey(feedCode(prefs.symbol))).positions.length) void enableOrderChart();
+  void mountMarketChart();
 }
-
 
 const $ = id => document.getElementById(id);
 function load(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
 }
-const prefs = { symbol:'OANDA:XAUUSD', theme:'light', interval:'15', drawings:true, timezone:'Etc/UTC', style:'1', topToolbar:true, dateRanges:true, volume:true, legend:true, ...load('tv-owner-settings', {}) };
+const prefs = { symbol:'OANDA:XAUUSD', theme:'light', interval:'15', timezone:'Etc/UTC', style:'1', topToolbar:true, dateRanges:true, volume:true, legend:true, ...load('tv-owner-settings', {}) };
+if (!Object.hasOwn(chartIntervals, prefs.interval)) prefs.interval = '15';
+if (!['0', '1', '2', '3'].includes(prefs.style)) prefs.style = '1';
 const marketNames = {
   'OANDA:XAUUSD': 'Gold Spot vs US Dollar', 'COINBASE:BTCUSD': 'Bitcoin vs US Dollar',
   'COINBASE:ETHUSD': 'Ethereum vs US Dollar', 'FX:EURUSD': 'Euro vs US Dollar',
@@ -93,7 +65,7 @@ function applySettings() {
   showMarket();
   selectPaperSymbol();
 }
-const chartFields = ['theme', 'interval', 'timezone', 'style', 'drawings', 'topToolbar', 'dateRanges', 'volume', 'legend'];
+const chartFields = ['theme', 'interval', 'timezone', 'style', 'topToolbar', 'dateRanges', 'volume', 'legend'];
 const orderControls = $('orderControls');
 const settingsDialog = $('settings');
 const settingsTabs = document.querySelectorAll('[data-settings-tab]');
@@ -293,8 +265,9 @@ function repaint() {
     const draft = editing && editing.key === demoKey && editing.id === position?.id ? editing.draft : null;
     const details = position && { ...position, ...draft, pnl: current ? profit(position, exitPrice(position, quote)) : null };
     if (current) demoChart.update(quote);
-    demoChart.renderPlan(details);
+    demoChart.renderPlan(showTradePlan ? details : null);
   }
+  $('demo-chart-toggle').setAttribute('aria-pressed', String(showTradePlan && !!position));
   if ($('order-ticket').open) repaintTicket();
 }
 
@@ -544,54 +517,40 @@ $('edit-exits').addEventListener('submit', async event => {
 function revealTradePlan(positionId) {
   selectedPosition = positionId;
   showTradePlan = true;
-  void enableOrderChart();
-}
-function closeOrderChart() {
-  ++chartRequest;
-  chartTarget = null;
-  demoChart?.close();
-  demoChart = null;
-  $('demo-chart-toggle').setAttribute('aria-pressed', 'false');
+  repaint();
 }
 $('demo-chart-toggle').addEventListener('click', () => {
-  if (!prefs.symbol.startsWith('BIQUOTE:') && (demoChart || chartTarget)) {
-    showTradePlan = false;
-    closeOrderChart();
-    return;
-  }
-  if (!prefs.symbol.startsWith('BIQUOTE:') && !getAccount().positions.length) {
+  if (!getAccount().positions.length) {
     message('Open a demo position to show its trade plan.');
     return;
   }
-  showTradePlan = true;
-  void enableOrderChart();
+  showTradePlan = !showTradePlan;
+  repaint();
 });
-$('order-chart-timeframe').addEventListener('change', () => {
-  if (demoChart || chartTarget) void enableOrderChart();
-});
-async function enableOrderChart() {
+async function mountMarketChart() {
   const symbol = feedCode(prefs.symbol);
-  const overlay = !prefs.symbol.startsWith('BIQUOTE:');
-  const interval = $('order-chart-timeframe').value;
-  const target = [symbol, interval, overlay].join(' ');
+  const interval = chartIntervals[prefs.interval];
+  const options = { ...prefs };
+  const target = JSON.stringify(options);
   if (demoChart?.target === target || chartTarget === target) return;
   chartTarget = target;
   const request = ++chartRequest;
   try {
     const { openDemoChart } = await import('./demo-chart.js');
-    if (request !== chartRequest || symbol !== feedCode(prefs.symbol)) return;
+    if (request !== chartRequest) return;
     demoChart?.close();
     demoChart = null;
-    demoChart = openDemoChart(host, symbol, interval, openExitEditor, { overlay });
+    demoChart = openDemoChart(host, symbol, interval, openExitEditor, options, next => {
+      const choice = Object.keys(chartIntervals).find(key => chartIntervals[key] === next);
+      if (!choice || prefs.interval === choice) return;
+      prefs.interval = choice;
+      applySettings();
+    }, Object.values(chartIntervals));
     demoChart.symbol = symbol;
     demoChart.target = target;
-    $('demo-chart-toggle').setAttribute('aria-pressed', 'true');
     repaint();
   } catch {
-    if (request === chartRequest) {
-      message('The trade plan could not load. Use Open Positions to edit exits.');
-      $('demo-chart-toggle').setAttribute('aria-pressed', 'false');
-    }
+    if (request === chartRequest) message('The chart could not load. Use Open Positions to view or edit your exits.');
   } finally {
     if (request === chartRequest) chartTarget = null;
   }

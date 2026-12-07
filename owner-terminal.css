@@ -131,37 +131,30 @@ h2{font-size:16px;margin:0 0 12px}label,select,input{display:block;margin:5px 0}
 #paper li{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid #334461}
 #paper li button{font-size:12px}
 .trade-note{font-size:12px;color:#a8b8d0;margin:8px 0 0}
-.demo-chart-lines .plan-handle{right:calc(14% + 75px);left:auto;max-width:calc(85% - 90px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 8px;background:var(--handle-color);border-color:var(--handle-color);font-variant-numeric:tabular-nums;z-index:1}
-.demo-chart-lines .plan-entry{right:calc(14% + 92px);cursor:pointer;z-index:2}
-.demo-chart-lines .plan-handle.offscreen{opacity:.85}
-.plan-area{position:absolute;left:48%;right:calc(14% + 78px);pointer-events:none}
-.plan-profit{background:#16a77c2e}
-.plan-risk{background:#e548612e}
 @media(max-width:660px){
   .owner-header{flex-wrap:wrap;gap:5px 8px}
   #owner-markets{order:1;width:100%}
   #quick-orders button{padding-inline:5px}
   #paper .account-metrics{grid-template-columns:repeat(2,max-content minmax(0,1fr))}
-  .demo-chart-lines .plan-handle{right:78px;max-width:calc(100% - 90px)}
-  .plan-area{left:35%;right:80px}
 }
-
-/* Keep close take-profit and stop-loss handles separately clickable. */
-.demo-chart-lines .plan-stop{right:calc(14% + 159px)}
-@media(max-width:660px){.demo-chart-lines .plan-stop{right:143px}}
-
 .workspace #chart{position:relative;isolation:isolate}
-.demo-chart.demo-chart-overlay{
-  position:absolute;inset:12% 10px 12% auto;width:min(370px,62%);height:auto;
-  z-index:4;pointer-events:none;
+.market-chart{height:100%;display:flex;flex-direction:column;color:#27384e;background:#fbfcfe}
+.market-chart[data-theme=dark]{background:#101721;color:#dce5f2}
+.market-chart-toolbar{flex:none;display:flex;gap:4px;overflow-x:auto;padding:2px 8px;background:#e9eef5}
+.market-chart[data-theme=dark] .market-chart-toolbar{background:#192538}
+.market-chart-toolbar button{background:transparent;color:inherit;border-color:transparent;padding:4px 7px}
+.market-chart-toolbar button[aria-pressed=true]{background:#d9e8fa;color:#143f75;border-color:#a0bfeb}
+.market-plot{min-height:0;flex:1}
+.market-plot .demo-chart-status{margin:0;top:5px;left:8px;background:transparent;color:inherit;font-size:12px}
+.market-chart-credit{position:absolute;z-index:3;left:8px;bottom:32px;color:inherit;font-size:11px}
+.demo-chart-lines .plan-handle{
+  left:auto;right:calc(var(--plan-axis-width, 70px) + 8px);
+  max-width:calc(100% - var(--plan-axis-width, 70px) - 16px);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 8px;
+  background:var(--handle-color);border-color:var(--handle-color);font-variant-numeric:tabular-nums;z-index:1;
 }
-.demo-chart-overlay>div:first-child{visibility:hidden}
-.demo-chart-overlay .demo-chart-status{
-  top:auto;bottom:0;left:auto;right:0;margin:0;padding:3px 6px;
-  border-radius:4px;background:#182131;color:#e6edf7;font-size:11px;
-}
-.demo-chart-overlay .plan-area{left:6px;right:6px;border-radius:3px}
-.demo-chart-overlay .plan-handle{right:9px;max-width:calc(100% - 18px)}
-.demo-chart-overlay .plan-stop{right:70px;max-width:calc(100% - 74px)}
-.plan-guide{position:absolute;left:6px;right:6px;border-top:1px solid var(--handle-color)}
-.demo-chart-overlay .plan-guide-entry{border-top-style:dashed}
+.demo-chart-lines .plan-entry{cursor:pointer;z-index:2}
+.demo-chart-lines .plan-stop{right:calc(var(--plan-axis-width, 70px) + 66px)}
+.plan-area{position:absolute;left:48%;right:var(--plan-axis-width, 70px);pointer-events:none}
+.plan-profit{background:#16a77c2e}
+.plan-risk{background:#e548612e}

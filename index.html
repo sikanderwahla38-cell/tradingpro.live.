@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TradingPRO | Owner Chart</title>
 <style>
-:root{color-scheme:dark;font:14px system-ui,sans-serif;background:#131722;color:#dde4ef}body{margin:0;display:flex;flex-direction:column;height:100dvh}.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px}h1{font-size:15px;margin:0 10px 0 0}button{background:#202734;color:inherit;border:1px solid #364456;border-radius:4px;padding:5px 9px;cursor:pointer}button[aria-pressed=true]{border-color:#54a69c;color:#acf3e8}#chart{flex:1;min-height:0}.tradingview-widget-container{height:100%;display:flex;flex-direction:column}.tradingview-widget-container__widget{flex:1;min-height:0}.tradingview-widget-copyright{text-align:center;padding:4px;font-size:12px}.tradingview-widget-copyright a{color:#bdceec}
+:root{color-scheme:dark;font:14px system-ui,sans-serif;background:#131722;color:#dde4ef}body{margin:0;display:flex;flex-direction:column;height:100dvh}.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px}h1{font-size:15px;margin:0 10px 0 0}button{background:#202734;color:inherit;border:1px solid #364456;border-radius:4px;padding:5px 9px;cursor:pointer}button[aria-pressed=true]{border-color:#54a69c;color:#acf3e8}#chart{flex:1;min-height:0}
 </style><script type="module" src="./owner-terminal.js"></script><link rel="stylesheet" href="./owner-terminal.css"></head>
 <body>
 
@@ -76,9 +76,9 @@
 </nav><div class="cs-content">
 <section data-settings-page="symbol"><h3>General</h3>
 
-<label>Default interval <select id="interval"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="60">1 hour</option><option value="240">4 hours</option><option value="D">1 day</option></select></label>
+<label>Default interval <select id="interval"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="240">4 hours</option><option value="D">1 day</option></select></label>
 <label>Time zone <select id="timezone"><option value="Etc/UTC">UTC</option><option value="Asia/Karachi">Pakistan</option><option value="Europe/London">London</option><option value="America/New_York">New York</option></select></label>
-<label>Chart type <select id="style"><option value="1">Candles</option><option value="0">Bars</option><option value="2">Line</option><option value="3">Area</option><option value="8">Heikin Ashi</option></select></label>
+<label>Chart type <select id="style"><option value="1">Candles</option><option value="0">Bars</option><option value="2">Line</option><option value="3">Area</option></select></label>
 </section><section data-settings-page="status"><h3>Chart information</h3>
 <label><input id="legend" type="checkbox"> Symbol description</label>
 <label><input id="volume" type="checkbox"> Volume</label>
@@ -87,7 +87,7 @@
 </section><section data-settings-page="canvas"><h3>Appearance</h3>
 <label>Theme <select id="theme"><option value="dark">Dark</option><option value="light">Light</option></select></label>
 <label><input id="topToolbar" type="checkbox"> Top toolbar</label>
-<label><input id="drawings" type="checkbox"> Drawing toolbar</label>
+
 </section><section data-settings-page="trading"><h3>General</h3>
 <label><input id="orderControls" type="checkbox" checked> Buy/sell buttons</label>
 <label for="default-size">Default order volume (lots)</label>
@@ -114,8 +114,7 @@
         <button type="button" data-paper-tab="positions">Open Positions</button>
         <button type="button" data-paper-tab="history">Trade History <span id="fill-count">(0)</span></button>
       </div>
-      <button type="button" id="demo-chart-toggle" aria-pressed="false">Order chart</button>
-      <label>Order chart timeframe <select id="order-chart-timeframe"><option value="15m">15 minutes</option><option value="1h">1 hour</option><option value="4h">4 hours</option><option value="1d">1 day</option></select></label>
+      <button type="button" id="demo-chart-toggle" aria-pressed="false">Trade plan</button>
     </div>
     <p class="trade-market"><strong id="paper-symbol"></strong> <span id="quote"></span></p>
     <dl class="account-metrics"><dt>Available funds</dt><dd id="cash"></dd><dt>Equity</dt><dd id="equity"></dd><dt>Realized P&amp;L</dt><dd id="pnl"></dd></dl>
