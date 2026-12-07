@@ -1,3 +1,4 @@
+import { openExnessGoldFeed } from './exness-gold-feed.js';
 import { feedRequest, feedCode } from './tradingpro-feed.js';
 import { closePosition, executionPrice, exitPrice, openPosition, profit, requiredMargin, restoreAccount, settleQuote, validateExits } from './paper-account.js';
 const host = document.querySelector('#chart');
@@ -210,6 +211,12 @@ let orderMode = 'market';
 let submittingOrder = false;
 let polling = false;
 let pollAgain = false;
+const goldFeedSetting = 'owner-use-exness-gold-feed';
+const goldSymbol = 'XAUUSD';
+const exnessRequested = () => load(goldFeedSetting, false) === true;
+let stopExness;
+let lastExnessTime = -Infinity;
+
 const orderSize = $('size');
 const defaultSize = $('default-size');
 const priceFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 6 });
@@ -285,7 +292,11 @@ function repaint() {
   $('paper-symbol').textContent = paperSymbol;
   $('equity').textContent = current || !account.positions.length ? money.format(account.cash + reserved + totalPnl) : '—';
   $('pnl').textContent = money.format(account.realized);
-  $('quote').textContent = current ? 'Indicative feed · demo fills' : 'Waiting for a fresh quote…';
+  const exnessGold = paperSymbol === goldSymbol && exnessRequested();
+  $('quote').textContent = exnessGold
+    ? current ? 'Exness Bid/Ask · demo fills' : 'Waiting for a fresh Exness quote…'
+    : current ? 'Indicative feed · demo fills' : 'Waiting for a fresh quote…';
+  $('exness-feed-open').textContent = exnessGold && current ? 'Exness live' : 'Exness feed';
   if (!account.positions.some(position => position.id === selectedPosition)) {
     selectedPosition = account.positions.at(-1)?.id ?? null;
   }
@@ -382,25 +393,36 @@ function monitoredSymbols() {
   return symbols;
 }
 
+async function applyMarketQuote(symbol, next, source) {
+  const key = paperKey(symbol);
+  await withPaperAccount(key, () => {
+    const expected = symbol === goldSymbol && exnessRequested() ? 'exness' : 'indicative';
+    if (source !== expected) return;
+    if (source === 'exness' && next) {
+      if (next.time <= lastExnessTime || !fresh(next)) return;
+      lastExnessTime = next.time;
+    }
+    if (symbol === paperSymbol) quote = next;
+    if (!fresh(next)) return;
+    const account = getAccount(key);
+    const settled = settleQuote(account, next, Date.now());
+    if (settled.closed.length || settled.opened.length || settled.rejected.length) savePaper(account, key);
+    if (symbol !== paperSymbol) return;
+    if (settled.opened.length) revealTradePlan(settled.opened.at(-1).id);
+    if (settled.closed.length) message('Demo trade closed · ' + settled.closed.join(', '));
+    else if (settled.opened.length) message('Pending demo order filled.');
+    else if (settled.rejected.length) message('Demo order rejected. ' + settled.rejected[0]);
+  });
+}
+
 async function pollQuotes() {
   if (polling) { pollAgain = true; return; }
   polling = true;
   try {
     await Promise.allSettled([...monitoredSymbols()].map(async symbol => {
-      const key = paperKey(symbol);
+      if (symbol === goldSymbol && exnessRequested()) return;
       const next = await getQuote(symbol).catch(() => null);
-      await withPaperAccount(key, () => {
-        if (symbol === paperSymbol) quote = next;
-        if (!fresh(next)) return;
-        const account = getAccount(key);
-        const settled = settleQuote(account, next, Date.now());
-        if (settled.closed.length || settled.opened.length || settled.rejected.length) savePaper(account, key);
-        if (symbol !== paperSymbol) return;
-        if (settled.opened.length) revealTradePlan(settled.opened.at(-1).id);
-        if (settled.closed.length) message('Demo trade closed · ' + settled.closed.join(', '));
-        else if (settled.opened.length) message('Pending demo order filled.');
-        else if (settled.rejected.length) message('Demo order rejected. ' + settled.rejected[0]);
-      });
+      await applyMarketQuote(symbol, next, 'indicative');
     }));
   } finally {
     polling = false;
@@ -408,6 +430,56 @@ async function pollQuotes() {
     if (pollAgain) { pollAgain = false; void pollQuotes(); }
   }
 }
+
+async function setGoldFeed(enabled) {
+  const key = paperKey(goldSymbol);
+  await withPaperAccount(key, () => {
+    if (exnessRequested() === enabled) return;
+    const account = getAccount(key);
+    if (account.positions.length || account.pending.length) throw Error('Close or cancel open gold demo orders before switching feeds.');
+    localStorage.setItem(goldFeedSetting, JSON.stringify(enabled));
+    if (paperSymbol === goldSymbol) quote = null;
+  });
+}
+function resetExnessConnection() {
+  stopExness?.();
+  stopExness = undefined;
+  lastExnessTime = -Infinity;
+  if (paperSymbol === goldSymbol) quote = null;
+}
+function setExnessState(status) {
+  $('exness-feed-state').textContent = status;
+  if (status !== 'Exness connected' && paperSymbol === goldSymbol && exnessRequested()) {
+    quote = null;
+    repaint();
+  }
+}
+$('exness-feed-open').addEventListener('click', () => $('exness-feed-dialog').showModal());
+$('exness-feed-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const token = $('exness-feed-token').value.trim();
+  $('exness-feed-token').value = '';
+  if (token.length < 32) { setExnessState('Enter the TradingPRO feed token.'); return; }
+  event.submitter.disabled = true;
+  try {
+    await setGoldFeed(true);
+    resetExnessConnection();
+    stopExness = openExnessGoldFeed(token, next => {
+      void applyMarketQuote(goldSymbol, next, 'exness').then(repaint);
+    }, setExnessState);
+  } catch (error) { setExnessState(error.message); }
+  finally { event.submitter.disabled = false; }
+});
+$('exness-use-indicative').addEventListener('click', async () => {
+  try {
+    await setGoldFeed(false);
+    resetExnessConnection();
+    setExnessState('Using the indicative feed.');
+    repaint();
+    void pollQuotes();
+  } catch (error) { setExnessState(error.message); }
+});
+$('exness-feed-dialog').addEventListener('close', () => { $('exness-feed-token').value = ''; });
 
 async function loadFeedSymbols() {
   try {
@@ -617,7 +689,13 @@ for (const id of ['open-positions', 'pending-orders']) {
     setTimeout(repaint, 0);
   });
 }
-window.addEventListener('storage', event => { if (event.key === demoKey) repaint(); });
+window.addEventListener('storage', event => {
+  if (event.key === demoKey) repaint();
+  if (event.key !== goldFeedSetting) return;
+  resetExnessConnection();
+  repaint();
+  void pollQuotes();
+});
 showMarket();
 repaint();
 void loadFeedSymbols();

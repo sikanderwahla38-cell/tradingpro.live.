@@ -102,8 +102,8 @@ h2{font-size:16px;margin:0 0 12px}label,select,input{display:block;margin:5px 0}
 #quick-orders button{font-weight:700;font-variant-numeric:tabular-nums}
 #quick-orders .trade-sell,#order #sell[aria-pressed=true],#confirm-order[data-side=sell]{background:#982f42;border-color:#d75468;color:#fff}
 #quick-orders .trade-buy,#order #buy[aria-pressed=true],#confirm-order[data-side=buy]{background:#245e9e;border-color:#5798d8;color:#fff}
-#order-ticket,#exit-editor{width:min(350px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid #485670;border-radius:10px;background:#172131;color:#edf3ff}
-#order-ticket::backdrop,#exit-editor::backdrop{background:#0a101acc}
+#order-ticket,#exit-editor,#exness-feed-dialog{width:min(350px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid #485670;border-radius:10px;background:#172131;color:#edf3ff}
+#order-ticket::backdrop,#exit-editor::backdrop,#exness-feed-dialog::backdrop{background:#0a101acc}
 .trade-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 15px;border-bottom:1px solid #35415a}
 .trade-dialog-head h2{margin:0}
 .trade-dialog-body{display:grid;padding:13px 15px;gap:5px}

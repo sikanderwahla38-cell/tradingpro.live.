@@ -106,6 +106,19 @@
 <footer class="cs-foot"><button type="submit" value="cancel" formnovalidate>Cancel</button><button type="submit" value="apply">OK</button></footer>
 </form></dialog>
 
+<dialog id="exness-feed-dialog" aria-labelledby="exness-feed-title">
+<form id="exness-feed-form">
+  <header class="trade-dialog-head"><h2 id="exness-feed-title">Exness gold feed</h2><button type="button" data-close="exness-feed-dialog" aria-label="Close Exness feed settings">×</button></header>
+  <div class="trade-dialog-body">
+    <p>XAUUSD Bid/Ask for paper trading. TradingView candles use their own feed.</p>
+    <label for="exness-feed-token">TradingPRO feed token</label>
+    <input id="exness-feed-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="32" maxlength="256" required>
+    <p id="exness-feed-state" role="status"></p>
+    <button type="submit">Connect Exness</button>
+    <button id="exness-use-indicative" type="button">Use indicative feed</button>
+  </div>
+</form>
+</dialog>
 <nav aria-label="Chart panels" class="rail">
 <button type="button" data-panel="watch" aria-label="Watchlist" title="Watchlist" aria-expanded="false" aria-controls="panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16l-6-4-6 4z"/></svg></button>
 <button type="button" data-panel="paper" aria-label="Paper Trading" title="Paper Trading" aria-expanded="false" aria-controls="paper"><span>TRAD</span></button>
@@ -116,6 +129,7 @@
 <footer id="trade-dock">
   <div class="dock-bar">
     <button type="button" id="trade-dock-toggle" aria-expanded="false" aria-controls="paper">Paper trading <span id="position-count">(0)</span></button>
+    <button type="button" id="exness-feed-open" aria-haspopup="dialog">Exness feed</button>
     <p id="message" role="status"></p>
   </div>
   <section id="paper" aria-label="Paper trading" hidden>
