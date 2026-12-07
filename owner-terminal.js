@@ -557,7 +557,10 @@ async function mountMarketChart() {
 }
 
 for (const id of ['open-positions', 'pending-orders']) {
-  $(id).addEventListener('focusout', () => queueMicrotask(repaint));
+  $(id).addEventListener('focusout', event => {
+    if (event.currentTarget.contains(event.relatedTarget)) return;
+    setTimeout(repaint, 0);
+  });
 }
 window.addEventListener('storage', event => { if (event.key === demoKey) repaint(); });
 showMarket();
