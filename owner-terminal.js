@@ -389,10 +389,7 @@ async function pollQuotes() {
         const settled = settleQuote(account, next, Date.now());
         if (settled.closed.length || settled.opened.length || settled.rejected.length) savePaper(account, key);
         if (symbol !== paperSymbol) return;
-        if (settled.opened.length) {
-          selectedPosition = settled.opened.at(-1).id;
-          void enableOrderChart();
-        }
+        if (settled.opened.length) selectedPosition = settled.opened.at(-1).id;
         if (settled.closed.length) message('Demo trade closed · ' + settled.closed.join(', '));
         else if (settled.opened.length) message('Pending demo order filled.');
         else if (settled.rejected.length) message('Demo order rejected. ' + settled.rejected[0]);
@@ -492,10 +489,7 @@ $('order').addEventListener('submit', async event => {
       return result;
     });
     $('order-ticket').close();
-    if (position) {
-      selectedPosition = position.id;
-      void enableOrderChart();
-    }
+    if (position) selectedPosition = position.id;
     message(position ? 'Demo ' + order.side + ' filled at ' + priceText(position.entry) + '.' : 'Pending demo order placed.');
   } catch (error) { $('ticket-error').textContent = error.message; }
   finally { submittingOrder = false; }
