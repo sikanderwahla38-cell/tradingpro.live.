@@ -5,13 +5,18 @@ export async function goldCandleHistory(token, interval, before, signal) {
   const url = new URL('/browser-candles', endpoint.replace('wss:', 'https:'));
   url.searchParams.set('interval', interval);
   if (before != null) url.searchParams.set('before', String(before));
-  const response = await fetch(url, {headers:{Authorization:'Bearer ' + token}, redirect:'error', signal});
+  const timeout = AbortSignal.timeout(15000);
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const response = await fetch(url, {headers:{Authorization:'Bearer ' + token}, redirect:'error', signal:requestSignal});
   if (!response.ok) {
     if (response.status === 429) throw Error('History limit reached. Retry in one minute.');
     if (response.status === 401) throw Error('Open Exness feed and check the feed token.');
-    throw Error('Exness candle history unavailable.');
+    const body = await response.json().catch(() => null);
+    throw Error(typeof body?.error === 'string' ? body.error : 'Exness candle history unavailable.');
   }
-  return (await response.json()).bars;
+  const { bars } = await response.json();
+  if (!Array.isArray(bars)) throw Error('Exness returned an invalid candle response.');
+  return bars;
 }
 
 export function openExnessGoldFeed(token, onQuote, onState, onTokenRejected = () => {}) {

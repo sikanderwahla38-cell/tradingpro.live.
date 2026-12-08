@@ -1,5 +1,5 @@
 import { intervals, indicativeHistory, mountReplay } from './chart-display.js?v=watchlist-replay';
-import { openExnessGoldFeed, goldCandleHistory } from './exness-gold-feed.js?v=e336f7e';
+import { openExnessGoldFeed, goldCandleHistory } from './exness-gold-feed.js?v=live-bid-candles';
 import { feedRequest, feedCode } from './tradingpro-feed.js?v=e336f7e';
 import { closePosition, executionPrice, exitPrice, openPosition, profit, requiredMargin, restoreAccount, settleQuote, validateExits } from './paper-account.js?v=e336f7e';
 const host = document.querySelector('#chart');
@@ -583,7 +583,7 @@ function startExnessConnection(token) {
     setExnessState(status);
     if (status === 'Exness connected') {
       if (closeFeedOnQuote && $('exness-feed-dialog').open) $('exness-feed-dialog').close();
-      if (connectedBefore && usesExnessChart()) demoChart?.reloadHistory();
+      if (usesExnessChart()) demoChart?.reloadHistory(connectedBefore);
       connectedBefore = true;
     }
   }, () => {
@@ -828,7 +828,7 @@ async function enableOrderChart() {
   chartTarget = target;
   const request = ++chartRequest;
   try {
-    const { openDemoChart } = await import('./demo-chart.js?v=watchlist-replay');
+    const { openDemoChart } = await import('./demo-chart.js?v=live-bid-candles');
     if (request !== chartRequest || symbol !== feedCode(prefs.symbol)) return;
     demoChart?.close();
     demoChart = null;

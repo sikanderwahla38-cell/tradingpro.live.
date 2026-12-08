@@ -72,6 +72,7 @@ export function openDemoChart(host, symbol, interval, onMove, exnessHistory = nu
   let haveOlder = true;
   let pendingTicks = [];
   let lastQuoteTime = -Infinity;
+  let historyError = '';
 
   async function history(before) {
     if (exnessHistory) return exnessHistory(before, abort.signal);
@@ -83,16 +84,21 @@ export function openDemoChart(host, symbol, interval, onMove, exnessHistory = nu
   }
 
   function appendQuote(quote) {
-    if (!latest) return;
-    const elapsedSeconds = quote.time / 1000 - latest.time;
-    const time = latest.time + Math.floor(elapsedSeconds / seconds) * seconds;
-    if (time < latest.time) return;
+    const first = !latest;
+    if (first && !exnessHistory) return;
+    const anchor = latest?.time ?? 0;
+    const time = anchor + Math.floor((quote.time / 1000 - anchor) / seconds) * seconds;
+    if (time < anchor) return;
     const price = exnessHistory ? quote.bid : quote.price;
-    latest = time === latest.time
+    latest = time === latest?.time
       ? {...latest,high:Math.max(latest.high,price),low:Math.min(latest.low,price),close:price}
       : {time,open:price,high:price,low:price,close:price};
     candles.update(latest);
     if (updateAverages) updateAverages(candles.data());
+    if (first) {
+      chart.timeScale().fitContent();
+      if (historyError) status.textContent = title + ' · Live Bid only · ' + historyError;
+    }
   }
 
   async function loadBars(older = false) {
@@ -111,7 +117,9 @@ export function openDemoChart(host, symbol, interval, onMove, exnessHistory = nu
         if (!older || bar.time < before) combined.set(bar.time,bar);
       }
       const bars = [...combined.values()].sort((a,b) => a.time - b.time);
+      if (!page.length && !older) throw Error('No candle history available.');
       if (!bars.length) throw Error('No candle history available.');
+      historyError = '';
       candles.setData(bars);
       if (updateAverages) updateAverages(bars);
       latest = bars.at(-1);
@@ -132,7 +140,8 @@ export function openDemoChart(host, symbol, interval, onMove, exnessHistory = nu
     } catch (error) {
       if (destroyed) return;
       if (ready) for (const tick of pendingTicks) appendQuote(tick);
-      status.textContent = title + ' · ' + (exnessHistory ? error.message : 'Candle history unavailable');
+      historyError = exnessHistory ? error.message : 'Candle history unavailable';
+      status.textContent = title + ' · ' + (exnessHistory && !ready && latest ? 'Live Bid only · ' : '') + historyError;
       retryOlder = older;
       historyButton.hidden = false;
       historyButton.textContent = 'Retry history';
@@ -256,12 +265,12 @@ export function openDemoChart(host, symbol, interval, onMove, exnessHistory = nu
   placeHandles();
   return {
     renderPlan,
-    reloadHistory() { if (exnessHistory) void loadBars(); },
+    reloadHistory(force = true) { if (exnessHistory && (force || !ready)) void loadBars(); },
     update(quote) {
       if (!quote || quote.time <= lastQuoteTime) return;
       lastQuoteTime = quote.time;
       if (loading) pendingTicks.push(quote);
-      else if (ready) appendQuote(quote);
+      if (exnessHistory || (!loading && ready)) appendQuote(quote);
     },
     close() { destroyed = true; abort.abort(); cancelAnimationFrame(frame); chart.remove(); },
   };
