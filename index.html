@@ -110,7 +110,8 @@
 <form id="exness-feed-form">
   <header class="trade-dialog-head"><h2 id="exness-feed-title">Exness gold feed</h2><button type="button" data-close="exness-feed-dialog" aria-label="Close Exness feed settings">×</button></header>
   <div class="trade-dialog-body">
-    <p>XAUUSD Bid/Ask for paper trading. TradingView candles use their own feed.</p>
+    <label for="gold-chart-source">XAUUSD candle source</label>
+    <select id="gold-chart-source"><option value="exness">Exness · Bid candles</option><option value="tradingview">TradingView · OANDA</option></select>
     <label for="exness-feed-token">TradingPRO feed token</label>
     <input id="exness-feed-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="6" maxlength="256" aria-describedby="exness-token-help">
     <p id="exness-token-help">Enter the Cloudflare feed token once. After the first live quote, this browser remembers it and reconnects automatically. Leave the field blank to reuse the saved token.</p>
@@ -131,6 +132,7 @@
   <div class="dock-bar">
     <button type="button" id="trade-dock-toggle" aria-expanded="false" aria-controls="paper">Paper trading <span id="position-count">(0)</span></button>
     <button type="button" id="exness-feed-open" aria-haspopup="dialog">Exness feed</button>
+      <label id="plan-timeframe-label" hidden>Timeframe <select id="order-chart-timeframe" aria-label="Chart timeframe"><option value="15m">15 minutes</option><option value="1h">1 hour</option><option value="4h">4 hours</option><option value="1d">1 day</option></select></label>
     <p id="message" role="status"></p>
   </div>
   <section id="paper" aria-label="Paper trading" hidden>
@@ -140,7 +142,6 @@
         <button type="button" data-paper-tab="history">Trade History <span id="fill-count">(0)</span></button>
       </div>
       <button type="button" id="demo-chart-toggle" aria-pressed="false">Trade plan</button>
-      <label id="plan-timeframe-label" hidden>Order chart timeframe <select id="order-chart-timeframe"><option value="15m">15 minutes</option><option value="1h">1 hour</option><option value="4h">4 hours</option><option value="1d">1 day</option></select></label>
     </div>
     <p class="trade-market"><strong id="paper-symbol"></strong> <span id="quote"></span></p>
     <dl class="account-metrics"><dt>Available funds</dt><dd id="cash"></dd><dt>Equity</dt><dd id="equity"></dd><dt>Realized P&amp;L</dt><dd id="pnl"></dd></dl>

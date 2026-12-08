@@ -1,15 +1,22 @@
-import { openExnessGoldFeed } from './exness-gold-feed.js';
+import { openExnessGoldFeed, goldCandleHistory } from './exness-gold-feed.js';
 import { feedRequest, feedCode } from './tradingpro-feed.js';
 import { closePosition, executionPrice, exitPrice, openPosition, profit, requiredMargin, restoreAccount, settleQuote, validateExits } from './paper-account.js';
 const host = document.querySelector('#chart');
 let demoChart = null;
 let showTradePlan = true;
 
+function usesExnessChart() {
+  return feedCode(prefs.symbol) === 'XAUUSD' && exnessRequested() && load('owner-gold-chart-source', 'tradingview') === 'exness';
+}
+function usesLocalChart() {
+  return prefs.symbol.startsWith('BIQUOTE:') || usesExnessChart();
+}
+
 function showMarket() {
   for (const button of marketButtons) {
     button.setAttribute('aria-pressed', String(button.dataset.symbol === prefs.symbol));
   }
-  const feedOnly = prefs.symbol.startsWith('BIQUOTE:');
+  const feedOnly = usesLocalChart();
   const card = $('trade-plan-card');
   card.hidden = true;
   host.after(card);
@@ -217,6 +224,7 @@ const goldSymbol = 'XAUUSD';
 const exnessRequested = () => load(goldFeedSetting, false) === true;
 let stopExness;
 let activeExnessToken;
+let closeFeedOnQuote = false;
 let lastExnessTime = -Infinity;
 
 const orderSize = $('size');
@@ -465,6 +473,7 @@ function forgetExnessToken() {
   try { localStorage.removeItem(goldFeedTokenKey); } catch {}
 }
 function startExnessConnection(token) {
+  let connectedBefore = false;
   resetExnessConnection();
   activeExnessToken = token;
   let rememberToken = true;
@@ -475,12 +484,22 @@ function startExnessConnection(token) {
       catch { setExnessState('Exness connected. This browser could not save the feed token.'); }
     }
     void applyMarketQuote(goldSymbol, next, 'exness').then(repaint);
-  }, setExnessState, () => {
+  }, status => {
+    setExnessState(status);
+    if (status === 'Exness connected') {
+      if (closeFeedOnQuote && $('exness-feed-dialog').open) $('exness-feed-dialog').close();
+      if (connectedBefore && usesExnessChart()) demoChart?.reloadHistory();
+      connectedBefore = true;
+    }
+  }, () => {
     if (savedExnessToken() === token) forgetExnessToken();
     activeExnessToken = undefined;
   });
 }
-$('exness-feed-open').addEventListener('click', () => $('exness-feed-dialog').showModal());
+$('exness-feed-open').addEventListener('click', () => {
+  $('gold-chart-source').value = load('owner-gold-chart-source', 'exness');
+  $('exness-feed-dialog').showModal();
+});
 $('exness-feed-form').addEventListener('submit', async event => {
   event.preventDefault();
   const token = $('exness-feed-token').value.trim() || savedExnessToken();
@@ -488,22 +507,37 @@ $('exness-feed-form').addEventListener('submit', async event => {
   if (token.length < 6) { setExnessState('Enter at least 6 characters.'); return; }
   event.submitter.disabled = true;
   try {
+    const wasExness = usesExnessChart();
     await setGoldFeed(true);
-    startExnessConnection(token);
+    localStorage.setItem('owner-gold-chart-source', JSON.stringify($('gold-chart-source').value));
+    if (token !== activeExnessToken || !stopExness || !Number.isFinite(lastExnessTime) || Date.now() - lastExnessTime >= 30000) {
+      closeFeedOnQuote = true;
+      startExnessConnection(token);
+    } else {
+      $('exness-feed-dialog').close();
+    }
+    if (wasExness !== usesExnessChart()) showMarket();
+    else if (usesExnessChart()) demoChart?.reloadHistory();
+    repaint();
   } catch (error) { setExnessState(error.message); }
   finally { event.submitter.disabled = false; }
 });
 $('exness-use-indicative').addEventListener('click', async () => {
   try {
+    const wasExness = usesExnessChart();
     await setGoldFeed(false);
     forgetExnessToken();
     resetExnessConnection();
+    if (wasExness) showMarket();
     setExnessState('Using the indicative feed.');
     repaint();
     void pollQuotes();
   } catch (error) { setExnessState(error.message); }
 });
-$('exness-feed-dialog').addEventListener('close', () => { $('exness-feed-token').value = ''; });
+$('exness-feed-dialog').addEventListener('close', () => {
+  closeFeedOnQuote = false;
+  $('exness-feed-token').value = '';
+});
 
 async function loadFeedSymbols() {
   try {
@@ -644,7 +678,7 @@ $('edit-exits').addEventListener('submit', async event => {
 
 function paintPlanCard(position, current) {
   const card = $('trade-plan-card');
-  card.hidden = prefs.symbol.startsWith('BIQUOTE:') || !showTradePlan || !position;
+  card.hidden = usesLocalChart() || !showTradePlan || !position;
   if (card.hidden) return;
   const lots = position.lots ?? position.quantity / contractSize(paperSymbol);
   $('trade-plan-position').textContent = paperSymbol + ' · ' + position.side.toUpperCase() + ' ' + priceText(lots) + ' lots';
@@ -680,14 +714,19 @@ $('demo-chart-toggle').addEventListener('click', () => {
   showTradePlan = !showTradePlan;
   repaint();
 });
-$('order-chart-timeframe').addEventListener('change', () => {
-  if (prefs.symbol.startsWith('BIQUOTE:')) void enableOrderChart();
+const chartTimeframe = $('order-chart-timeframe');
+const storedInterval = load('owner-chart-timeframe', '15m');
+if ([...chartTimeframe.options].some(option => option.value === storedInterval)) chartTimeframe.value = storedInterval;
+chartTimeframe.addEventListener('change', () => {
+  localStorage.setItem('owner-chart-timeframe', JSON.stringify(chartTimeframe.value));
+  if (usesLocalChart()) void enableOrderChart();
 });
 async function enableOrderChart() {
-  if (!prefs.symbol.startsWith('BIQUOTE:')) return;
+  if (!usesLocalChart()) return;
   const symbol = feedCode(prefs.symbol);
   const interval = $('order-chart-timeframe').value;
-  const target = symbol + ' ' + interval;
+  const exness = usesExnessChart();
+  const target = symbol + ' ' + interval + (exness ? ' Exness' : '');
   if (demoChart?.target === target || chartTarget === target) return;
   chartTarget = target;
   const request = ++chartRequest;
@@ -696,7 +735,10 @@ async function enableOrderChart() {
     if (request !== chartRequest || symbol !== feedCode(prefs.symbol)) return;
     demoChart?.close();
     demoChart = null;
-    demoChart = openDemoChart(host, symbol, interval, openExitEditor);
+    const history = exness
+      ? (before, signal) => goldCandleHistory(activeExnessToken || savedExnessToken(), interval, before, signal)
+      : null;
+    demoChart = openDemoChart(host, symbol, interval, openExitEditor, history);
     demoChart.symbol = symbol;
     demoChart.target = target;
     repaint();
@@ -715,6 +757,9 @@ for (const id of ['open-positions', 'pending-orders']) {
 }
 window.addEventListener('storage', event => {
   if (event.key === demoKey) repaint();
+  if (feedCode(prefs.symbol) === 'XAUUSD' && (event.key === 'owner-gold-chart-source' || event.key === goldFeedSetting || event.key === null)) {
+    showMarket();
+  }
   if (event.key !== goldFeedSetting && event.key !== goldFeedTokenKey && event.key !== null) return;
   const token = exnessRequested() ? savedExnessToken() : '';
   if (token && token === activeExnessToken) return;
