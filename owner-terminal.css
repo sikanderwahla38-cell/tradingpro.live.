@@ -93,12 +93,12 @@ h2{font-size:16px;margin:0 0 12px}label,select,input{display:block;margin:5px 0}
   .summary-metric+.summary-metric{padding-left:5px}
 }
 
-#quick-orders{position:absolute;z-index:1;top:43px;left:12px;display:grid;grid-template-columns:repeat(2,max-content);gap:3px 6px}
+#quick-orders{position:absolute;z-index:1;top:43px;right:clamp(58px,6vw,82px);display:grid;grid-template-columns:repeat(2,max-content);gap:3px 6px}
 #quick-orders.has-chart-toolbar{top:76px}
-#quick-orders.has-drawing-toolbar{left:58px}
-#quick-orders.is-local-chart{top:34px}
+#quick-orders.is-local-chart{top:21px}
+@media(min-width:701px){.workspace:has(#panel:not([hidden])) #quick-orders{right:calc(min(310px,70vw) + clamp(58px,6vw,82px))}}
 #quick-orders button{padding:4px 7px;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
-#header-trade-symbol{grid-column:1/-1;justify-self:start;border-radius:3px;background:#18273a;color:#eef4fa;padding:1px 5px;font-size:10px}
+#header-trade-symbol{grid-column:1/-1;justify-self:end;border-radius:3px;background:#18273a;color:#eef4fa;padding:1px 5px;font-size:10px}
 #quick-orders .trade-sell,#order #sell[aria-pressed=true],#confirm-order[data-side=sell]{background:#982f42;border-color:#d75468;color:#fff}
 #quick-orders .trade-buy,#order #buy[aria-pressed=true],#confirm-order[data-side=buy]{background:#245e9e;border-color:#5798d8;color:#fff}
 #order-ticket,#exit-editor,#exness-feed-dialog{width:min(350px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid #485670;border-radius:10px;background:#172131;color:#edf3ff}
