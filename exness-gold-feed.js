@@ -1,5 +1,19 @@
 const endpoint = 'wss://tradingpro-exness-feed.sikanderwahla38.workers.dev/browser-ticks';
 
+export async function goldCandleHistory(token, interval, before, signal) {
+  if (!token) throw Error('Open Exness feed to connect.');
+  const url = new URL('/browser-candles', endpoint.replace('wss:', 'https:'));
+  url.searchParams.set('interval', interval);
+  if (before != null) url.searchParams.set('before', String(before));
+  const response = await fetch(url, {headers:{Authorization:'Bearer ' + token}, redirect:'error', signal});
+  if (!response.ok) {
+    if (response.status === 429) throw Error('History limit reached. Retry in one minute.');
+    if (response.status === 401) throw Error('Open Exness feed and check the feed token.');
+    throw Error('Exness candle history unavailable.');
+  }
+  return (await response.json()).bars;
+}
+
 export function openExnessGoldFeed(token, onQuote, onState, onTokenRejected = () => {}) {
   let socket;
   let timer;

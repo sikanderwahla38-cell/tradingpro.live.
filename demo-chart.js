@@ -1,12 +1,12 @@
 import { feedRequest } from './tradingpro-feed.js';
-import { createChart, CandlestickSeries, ColorType } from 'https://cdn.jsdelivr.net/npm/lightweight-charts@5.0.8/+esm';
+import { createChart, CandlestickSeries, ColorType } from './vendor/lightweight-charts-5.0.8.mjs';
 
 const historyLimit = 1000;
 const intervalSeconds = { '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 };
 
-export function openDemoChart(host, symbol, interval, onMove) {
+export function openDemoChart(host, symbol, interval, onMove, exnessHistory = null) {
   const seconds = intervalSeconds[interval];
-  const title = symbol + ' · TradingPRO · ' + interval;
+  const title = symbol + (exnessHistory ? ' · Exness Bid · ' : ' · TradingPRO · ') + interval;
   const area = document.createElement('div');
   const controls = document.createElement('div');
   const canvas = document.createElement('div');
@@ -19,13 +19,14 @@ export function openDemoChart(host, symbol, interval, onMove) {
   host.replaceChildren(area);
   const chart = createChart(canvas, {
     autoSize: true,
+    localization: {locale:'en-US'},
     layout: { background: {type:ColorType.Solid,color:'#fbfcfe'}, textColor:'#263449' },
     timeScale: {timeVisible:true},
   });
   let plan = null;
   let dragging = false;
   const candles = chart.addSeries(CandlestickSeries, {
-    priceFormat:{type:'price',precision:6,minMove:0.000001},
+    priceFormat:exnessHistory ? {type:'price',precision:3,minMove:0.001} : {type:'price',precision:6,minMove:0.000001},
     autoscaleInfoProvider: original => {
       const scale = original();
       if (!scale || !plan || dragging) return scale;
@@ -39,6 +40,14 @@ export function openDemoChart(host, symbol, interval, onMove) {
       };
     },
   });
+  const attribution = document.createElement('a');
+  attribution.className = 'chart-attribution';
+  attribution.href = 'https://www.tradingview.com/';
+  attribution.target = '_blank';
+  attribution.rel = 'noopener noreferrer';
+  attribution.textContent = 'TradingView Lightweight Charts™';
+  attribution.title = 'Copyright © 2025 TradingView, Inc.';
+  area.append(attribution);
   const abort = new AbortController();
   let latest = null;
   let ready = false;
@@ -51,22 +60,86 @@ export function openDemoChart(host, symbol, interval, onMove) {
   const riskArea = document.createElement('div');
   riskArea.className = 'plan-area plan-risk';
   const number = value => Number(value.toFixed(6)).toString();
-  const query = new URLSearchParams({interval, limit:String(historyLimit)});
-  feedRequest(encodeURIComponent(symbol) + '/ohlc?' + query, abort.signal)
-    .then(data => {
-      const bars = data.bars.map(({openTime,open,high,low,close}) => ({
-        time:Date.parse(openTime) / 1000, open, high, low, close,
-      })).filter(bar=>Number.isFinite(bar.time)).sort((a,b)=>a.time-b.time);
-      if (!bars.length) throw Error('History unavailable');
+  const historyButton = document.createElement('button');
+  historyButton.type = 'button';
+  historyButton.className = 'chart-history-button';
+  historyButton.hidden = true;
+  if (exnessHistory) area.append(historyButton);
+  let loading = false;
+  let retryOlder = false;
+  let haveOlder = true;
+  let pendingTicks = [];
+  let lastQuoteTime = -Infinity;
+
+  async function history(before) {
+    if (exnessHistory) return exnessHistory(before, abort.signal);
+    const query = new URLSearchParams({interval, limit:String(historyLimit)});
+    const data = await feedRequest(encodeURIComponent(symbol) + '/ohlc?' + query, abort.signal);
+    return data.bars.map(({openTime,open,high,low,close}) => ({
+      time:Date.parse(openTime) / 1000, open, high, low, close,
+    })).filter(bar => Number.isFinite(bar.time));
+  }
+
+  function appendQuote(quote) {
+    if (!latest) return;
+    const elapsedSeconds = quote.time / 1000 - latest.time;
+    const time = latest.time + Math.floor(elapsedSeconds / seconds) * seconds;
+    if (time < latest.time) return;
+    const price = exnessHistory ? quote.bid : quote.price;
+    latest = time === latest.time
+      ? {...latest,high:Math.max(latest.high,price),low:Math.min(latest.low,price),close:price}
+      : {time,open:price,high:price,low:price,close:price};
+    candles.update(latest);
+  }
+
+  async function loadBars(older = false) {
+    if (destroyed || loading) return;
+    loading = true;
+    historyButton.disabled = true;
+    const before = older ? candles.data()[0]?.time : null;
+    try {
+      const page = await history(before);
+      if (destroyed) return;
+      const current = candles.data();
+      const previousFirst = current[0]?.time;
+      const range = chart.timeScale().getVisibleLogicalRange();
+      const combined = new Map(current.map(bar => [bar.time,bar]));
+      for (const bar of page) {
+        if (!older || bar.time < before) combined.set(bar.time,bar);
+      }
+      const bars = [...combined.values()].sort((a,b) => a.time - b.time);
+      if (!bars.length) throw Error('No candle history available.');
       candles.setData(bars);
       latest = bars.at(-1);
+      for (const tick of pendingTicks) appendQuote(tick);
+      if (!ready) {
+        if (bars.length > 120) chart.timeScale().setVisibleLogicalRange({from:bars.length - 120,to:bars.length + 3});
+        else chart.timeScale().fitContent();
+      } else if (range && previousFirst !== undefined) {
+        const offset = bars.findIndex(bar => bar.time === previousFirst);
+        if (offset >= 0) chart.timeScale().setVisibleLogicalRange({from:range.from + offset,to:range.to + offset});
+      }
       ready = true;
+      if (older && bars[0].time === before) haveOlder = false;
       status.textContent = title + ' · ' + bars.length + ' candles';
-      if (bars.length > 120) chart.timeScale().setVisibleLogicalRange({from:bars.length - 120,to:bars.length + 3});
-      else chart.timeScale().fitContent();
-    }).catch(() => {
-      if (!abort.signal.aborted) status.textContent = symbol + ' candle history unavailable';
-    });
+      retryOlder = true;
+      historyButton.hidden = !haveOlder;
+      historyButton.textContent = 'Earlier candles';
+    } catch (error) {
+      if (destroyed) return;
+      if (ready) for (const tick of pendingTicks) appendQuote(tick);
+      status.textContent = title + ' · ' + (exnessHistory ? error.message : 'Candle history unavailable');
+      retryOlder = older;
+      historyButton.hidden = false;
+      historyButton.textContent = 'Retry history';
+    } finally {
+      pendingTicks = [];
+      loading = false;
+      historyButton.disabled = false;
+    }
+  }
+  historyButton.onclick = () => void loadBars(retryOlder);
+  void loadBars();
 
   function renderPlan(next) {
     if (destroyed) return;
@@ -179,16 +252,12 @@ export function openDemoChart(host, symbol, interval, onMove) {
   placeHandles();
   return {
     renderPlan,
+    reloadHistory() { if (exnessHistory) void loadBars(); },
     update(quote) {
-      if (!ready || !quote) return;
-      const elapsedSeconds = quote.time / 1000 - latest.time;
-      const time = latest.time + Math.floor(elapsedSeconds / seconds) * seconds;
-      if (time < latest.time) return;
-      const price = quote.price;
-      latest = time === latest.time
-        ? {...latest,high:Math.max(latest.high,price),low:Math.min(latest.low,price),close:price}
-        : {time,open:price,high:price,low:price,close:price};
-      candles.update(latest);
+      if (!quote || quote.time <= lastQuoteTime) return;
+      lastQuoteTime = quote.time;
+      if (loading) pendingTicks.push(quote);
+      else if (ready) appendQuote(quote);
     },
     close() { destroyed = true; abort.abort(); cancelAnimationFrame(frame); chart.remove(); },
   };
