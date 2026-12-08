@@ -27,7 +27,7 @@ export function openDemoChart(host, symbol, interval, onMove, exnessHistory = nu
   let plan = null;
   let dragging = false;
   const candles = chart.addSeries(CandlestickSeries, {
-    priceFormat:exnessHistory ? {type:'price',precision:3,minMove:0.001} : {type:'price',precision:6,minMove:0.000001},
+    priceFormat:exnessHistory && symbol === 'XAUUSD' ? {type:'price',precision:3,minMove:0.001} : {type:'price',precision:6,minMove:0.000001},
     autoscaleInfoProvider: original => {
       const scale = original();
       if (!scale || !plan || dragging) return scale;

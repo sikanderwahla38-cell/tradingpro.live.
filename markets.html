@@ -3,7 +3,7 @@
 <title>TradingPRO | Owner Chart</title>
 <style>
 :root{color-scheme:dark;font:14px system-ui,sans-serif;background:#131722;color:#dde4ef}body{margin:0;display:flex;flex-direction:column;height:100dvh}.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px}h1{font-size:15px;margin:0 10px 0 0}button{background:#202734;color:inherit;border:1px solid #364456;border-radius:4px;padding:5px 9px;cursor:pointer}button[aria-pressed=true]{border-color:#54a69c;color:#acf3e8}#chart{flex:1;min-height:0}.tradingview-widget-container{height:100%;display:flex;flex-direction:column}.tradingview-widget-container__widget{flex:1;min-height:0}.tradingview-widget-copyright{text-align:center;padding:4px;font-size:12px}.tradingview-widget-copyright a{color:#bdceec}
-</style><script type="module" src="./owner-terminal.js?v=live-bid-candles"></script><link rel="stylesheet" href="./owner-terminal.css?v=watchlist-replay"></head>
+</style><script type="module" src="./owner-terminal.js?v=exness-symbols"></script><link rel="stylesheet" href="./owner-terminal.css?v=watchlist-replay"></head>
 <body>
 
 <header class="owner-header">
@@ -52,6 +52,7 @@
     <label for="symbol-query">Symbol or pair</label>
     <input id="symbol-query" type="search" maxlength="45" required autocomplete="off" placeholder="Search EURUSD, BTCUSD or EXCHANGE:SYMBOL">
     <button type="submit">Open and add to watchlist</button>
+    <p id="symbol-search-status" role="status"></p>
     <ul id="symbol-results" aria-label="Matching symbols"></ul>
   </form>
 </dialog>
@@ -137,13 +138,13 @@
 
 <dialog id="exness-feed-dialog" aria-labelledby="exness-feed-title">
 <form id="exness-feed-form">
-  <header class="trade-dialog-head"><h2 id="exness-feed-title">Exness gold feed</h2><button type="button" data-close="exness-feed-dialog" aria-label="Close Exness feed settings">×</button></header>
+  <header class="trade-dialog-head"><h2 id="exness-feed-title">Exness market feed</h2><button type="button" data-close="exness-feed-dialog" aria-label="Close Exness feed settings">×</button></header>
   <div class="trade-dialog-body">
-    <label for="gold-chart-source">XAUUSD candle source</label>
-    <select id="gold-chart-source"><option value="exness">Exness · Bid candles</option><option value="tradingview">TradingView · OANDA</option></select>
+    <label for="gold-chart-source">Candle source</label>
+    <select id="gold-chart-source"><option value="exness">Exness · Bid candles</option><option value="tradingview">TradingView</option></select>
     <label for="exness-feed-token">TradingPRO feed token</label>
     <input id="exness-feed-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="6" maxlength="256" aria-describedby="exness-token-help">
-    <p id="exness-token-help">Enter the Cloudflare feed token once. After the first live quote, this browser remembers it and reconnects automatically. Leave the field blank to reuse the saved token.</p>
+    <p id="exness-token-help">Enter the Cloudflare feed token once. After connecting, this browser remembers it and reconnects automatically. Leave the field blank to reuse the saved token.</p>
     <p id="exness-feed-state" role="status"></p>
     <button type="submit">Connect Exness</button>
     <button id="exness-use-indicative" type="button">Use indicative feed</button>

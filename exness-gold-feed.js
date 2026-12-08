@@ -1,10 +1,9 @@
 const endpoint = 'wss://tradingpro-exness-feed.sikanderwahla38.workers.dev/browser-ticks';
 
-export async function goldCandleHistory(token, interval, before, signal) {
+async function marketData(token, path, params, signal) {
   if (!token) throw Error('Open Exness feed to connect.');
-  const url = new URL('/browser-candles', endpoint.replace('wss:', 'https:'));
-  url.searchParams.set('interval', interval);
-  if (before != null) url.searchParams.set('before', String(before));
+  const url = new URL(path, endpoint.replace('wss:', 'https:'));
+  url.search = new URLSearchParams(params);
   const timeout = AbortSignal.timeout(15000);
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const response = await fetch(url, {headers:{Authorization:'Bearer ' + token}, redirect:'error', signal:requestSignal});
@@ -14,17 +13,31 @@ export async function goldCandleHistory(token, interval, before, signal) {
     const body = await response.json().catch(() => null);
     throw Error(typeof body?.error === 'string' ? body.error : 'Exness candle history unavailable.');
   }
-  const { bars } = await response.json();
+  return response.json();
+}
+
+export async function exnessInstruments(token, signal) {
+  const { instruments } = await marketData(token, '/browser-instruments', {}, signal);
+  if (!Array.isArray(instruments)) throw Error('Exness returned an invalid symbol list.');
+  return instruments;
+}
+
+export async function exnessCandleHistory(token, symbol, interval, before, signal) {
+  const params = {instrument:symbol, interval};
+  if (before != null) params.before = String(before);
+  const { bars } = await marketData(token, '/browser-candles', params, signal);
   if (!Array.isArray(bars)) throw Error('Exness returned an invalid candle response.');
   return bars;
 }
 
-export function openExnessGoldFeed(token, onQuote, onState, onTokenRejected = () => {}) {
+export function openExnessFeed(token, initialSymbols, onQuote, onState, onTokenRejected) {
   let socket;
   let timer;
   let retries = 0;
   let stopped = false;
-  let lastTime = -Infinity;
+  let symbols = new Set(initialSymbols);
+  let lastTimes = new Map();
+  let authenticated = false;
   let onlineListener;
 
   function queueReconnect(status, minDelay = 0) {
@@ -43,26 +56,32 @@ export function openExnessGoldFeed(token, onQuote, onState, onTokenRejected = ()
     }
     socket = new WebSocket(endpoint);
     const current = socket;
+    authenticated = false;
     let announcedConnection = false;
+    function ready() {
+      if (announcedConnection) return;
+      announcedConnection = true;
+      authenticated = true;
+      current.send(JSON.stringify({instruments:[...symbols]}));
+      onState('Exness connected');
+    }
     onState('Connecting to Exness…');
     current.addEventListener('open', () => {
-      if (!stopped && current === socket) current.send(JSON.stringify({token}));
+      if (!stopped && current === socket) current.send(JSON.stringify({token, instruments:[...symbols]}));
     });
     current.addEventListener('message', event => {
       if (stopped || current !== socket) return;
       let tick;
       try { tick = JSON.parse(event.data); } catch { return; }
-      const { bid, ask, time } = tick ?? {};
+      if (tick?.type === 'ready') { retries = 0; ready(); return; }
+      const { symbol = 'XAUUSD', bid, ask, time } = tick ?? {};
       const age = Date.now() - time;
-      if (!Number.isFinite(time) || age < -2000 || age > 30000 || time <= lastTime ||
+      if (!symbols.has(symbol) || !Number.isFinite(time) || age < -2000 || age > 30000 || time <= (lastTimes.get(symbol) ?? -Infinity) ||
           !Number.isFinite(bid) || !Number.isFinite(ask) || !(bid > 0 && bid <= ask)) return;
-      lastTime = time;
+      lastTimes.set(symbol, time);
       retries = 0;
-      if (!announcedConnection) {
-        announcedConnection = true;
-        onState('Exness connected');
-      }
-      onQuote({bid, ask, time, price:(bid + ask) / 2});
+      ready();
+      onQuote(symbol, {bid, ask, time, price:(bid + ask) / 2});
     });
     current.addEventListener('close', event => {
       if (stopped || current !== socket) return;
@@ -85,10 +104,21 @@ export function openExnessGoldFeed(token, onQuote, onState, onTokenRejected = ()
     });
   }
   connect();
-  return () => {
-    stopped = true;
-    clearTimeout(timer);
-    if (onlineListener) window.removeEventListener('online', onlineListener);
-    socket?.close();
+  return {
+    setSymbols(nextSymbols) {
+      const next = new Set(nextSymbols);
+      if (next.size === symbols.size && [...next].every(symbol => symbols.has(symbol))) return;
+      for (const symbol of lastTimes.keys()) if (!next.has(symbol)) lastTimes.delete(symbol);
+      symbols = next;
+      if (authenticated && socket?.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({instruments:[...symbols]}));
+      }
+    },
+    close() {
+      stopped = true;
+      clearTimeout(timer);
+      if (onlineListener) window.removeEventListener('online', onlineListener);
+      socket?.close();
+    },
   };
 }
