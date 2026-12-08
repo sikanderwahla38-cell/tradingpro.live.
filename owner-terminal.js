@@ -278,6 +278,10 @@ function repaint() {
   const current = fresh();
   const totalPnl = current ? account.positions.reduce((sum, position) => sum + profit(position, exitPrice(position, quote)), 0) : 0;
   const reserved = account.positions.reduce((sum, position) => sum + position.margin, 0);
+  const balance = account.cash + reserved;
+  const hasCurrentEquity = current || !account.positions.length;
+  const equity = hasCurrentEquity ? money.format(balance + totalPnl) : '—';
+  const accountPnl = account.realized + totalPnl;
   for (const side of ['buy', 'sell']) {
     const price = current ? priceText(executionPrice(side, quote)) : '—';
     $(side + '-price').textContent = price;
@@ -285,14 +289,15 @@ function repaint() {
     document.querySelector('[data-order="' + side + '"]').disabled = !current;
   }
   $('cash').textContent = money.format(account.cash);
-  $('header-cash').textContent = money.format(account.cash);
-  $('header-pnl').textContent = 'P&L ' + signedMoney(account.realized + totalPnl);
-  $('header-pnl').classList.toggle('negative', account.realized + totalPnl < 0);
+  $('header-balance').textContent = money.format(balance);
+  $('header-equity').textContent = equity;
+  $('header-pnl').textContent = hasCurrentEquity ? signedMoney(accountPnl) : '—';
+  $('header-pnl').classList.toggle('negative', hasCurrentEquity && accountPnl < 0);
   $('position-count').textContent = '(' + account.positions.length + ')';
   $('fill-count').textContent = '(' + account.history.length + ')';
   $('paper-symbol').textContent = paperSymbol;
   $('header-trade-symbol').textContent = paperSymbol;
-  $('equity').textContent = current || !account.positions.length ? money.format(account.cash + reserved + totalPnl) : '—';
+  $('equity').textContent = equity;
   $('pnl').textContent = money.format(account.realized);
   const exnessGold = paperSymbol === goldSymbol && exnessRequested();
   $('quote').textContent = exnessGold

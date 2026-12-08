@@ -3,7 +3,7 @@
 <title>TradingPRO | Owner Chart</title>
 <style>
 :root{color-scheme:dark;font:14px system-ui,sans-serif;background:#131722;color:#dde4ef}body{margin:0;display:flex;flex-direction:column;height:100dvh}.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px}h1{font-size:15px;margin:0 10px 0 0}button{background:#202734;color:inherit;border:1px solid #364456;border-radius:4px;padding:5px 9px;cursor:pointer}button[aria-pressed=true]{border-color:#54a69c;color:#acf3e8}#chart{flex:1;min-height:0}.tradingview-widget-container{height:100%;display:flex;flex-direction:column}.tradingview-widget-container__widget{flex:1;min-height:0}.tradingview-widget-copyright{text-align:center;padding:4px;font-size:12px}.tradingview-widget-copyright a{color:#bdceec}
-</style><script type="module" src="./owner-terminal.js?v=watchlist-header"></script><link rel="stylesheet" href="./owner-terminal.css?v=watchlist-header"></head>
+</style><script type="module" src="./owner-terminal.js?v=account-summary"></script><link rel="stylesheet" href="./owner-terminal.css?v=account-summary"></head>
 <body>
 
 <header class="owner-header">
@@ -13,7 +13,11 @@
     <button type="button" class="trade-sell" data-order="sell" aria-haspopup="dialog" disabled>Sell <strong id="header-sell-price">—</strong></button>
     <button type="button" class="trade-buy" data-order="buy" aria-haspopup="dialog" disabled>Buy <strong id="header-buy-price">—</strong></button>
   </div>
-  <button type="button" id="demo-summary" class="demo-summary" aria-controls="paper"><span>TRAD</span><strong id="header-cash">—</strong><strong id="header-pnl">—</strong></button>
+  <button type="button" id="demo-summary" class="demo-summary" aria-controls="paper">
+    <span class="summary-metric"><span>Balance</span><strong id="header-balance">—</strong></span>
+    <span class="summary-metric"><span>Equity</span><strong id="header-equity">—</strong></span>
+    <span class="summary-metric"><span>P&amp;L</span><strong id="header-pnl">—</strong></span>
+  </button>
 </header>
 <div class="workspace">
 <main id="chart" aria-label="Market chart"></main>
