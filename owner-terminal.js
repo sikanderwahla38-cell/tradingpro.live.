@@ -1,3 +1,4 @@
+import { intervals, goldIntervals, palette, candleStyle, indicativeHistory, mountReplay } from './chart-display.js';
 import { openExnessGoldFeed, goldCandleHistory } from './exness-gold-feed.js';
 import { feedRequest, feedCode } from './tradingpro-feed.js';
 import { closePosition, executionPrice, exitPrice, openPosition, profit, requiredMargin, restoreAccount, settleQuote, validateExits } from './paper-account.js';
@@ -13,15 +14,16 @@ function usesLocalChart() {
 }
 
 function showMarket() {
-  for (const button of marketButtons) {
-    button.setAttribute('aria-pressed', String(button.dataset.symbol === prefs.symbol));
-  }
   const feedOnly = usesLocalChart();
   const card = $('trade-plan-card');
   card.hidden = true;
-  host.after(card);
   closeOrderChart();
-  $('plan-timeframe-label').hidden = !feedOnly;
+  document.documentElement.dataset.theme = prefs.theme;
+  $('chart-tools').hidden = !prefs.topToolbar;
+  $('active-symbol').textContent = feedCode(prefs.symbol);
+  $('demo-summary').setAttribute('aria-label', feedCode(prefs.symbol) + ' paper account');
+  syncTimeframe();
+  paintWatermark();
   if (feedOnly) {
     host.replaceChildren();
     void enableOrderChart();
@@ -44,13 +46,17 @@ function showMarket() {
   script.async = true;
   script.textContent = JSON.stringify({
     autosize: true, symbol: prefs.symbol, interval: prefs.interval, timezone: prefs.timezone,
-    theme: prefs.theme, style: prefs.style, locale: 'en', allow_symbol_change: true,
+    theme: prefs.theme, style: prefs.style, locale: 'en', allow_symbol_change: false,
+    backgroundColor:palette(prefs).background, gridColor:palette(prefs).grid,
+    studies:[...(prefs.sma ? ['STD;SMA'] : []), ...(prefs.ema ? ['STD;EMA'] : [])],
+    studies_overrides:{'moving average.length':20,'moving average exponential.length':50},
+    overrides:Object.fromEntries(Object.entries(candleStyle(prefs)).map(([key,value]) => ['mainSeriesProperties.candleStyle.' + key,value])),
     hide_side_toolbar: !prefs.drawings, withdateranges: prefs.dateRanges,
-    hide_top_toolbar: !prefs.topToolbar, hide_volume: !prefs.volume, hide_legend: !prefs.legend,
+    hide_top_toolbar: !prefs.topToolbar || !prefs.fullToolbar, hide_volume: !prefs.volume, hide_legend: !prefs.legend,
   });
   container.append(widget, credit, script);
   host.replaceChildren(container);
-  host.append(card);
+
 }
 
 
@@ -58,28 +64,23 @@ const $ = id => document.getElementById(id);
 function load(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
 }
-const prefs = { symbol:'OANDA:XAUUSD', theme:'light', interval:'15', drawings:true, timezone:'Etc/UTC', style:'1', topToolbar:true, dateRanges:true, volume:true, legend:true, ...load('tv-owner-settings', {}) };
+const prefs = { symbol:'OANDA:XAUUSD', theme:'light', upColor:'#00aeb9', downColor:'', watermark:true, watermarkText:'', sma:false, ema:false, interval:'15', drawings:true, timezone:'Etc/UTC', style:'1', topToolbar:true, dateRanges:true, volume:true, legend:true, ...load('tv-owner-settings', {}) };
 const marketNames = {
-  'OANDA:XAUUSD': 'Gold Spot vs US Dollar', 'COINBASE:BTCUSD': 'Bitcoin vs US Dollar',
+  'OANDA:XAUUSD': 'Gold Spot / U.S. Dollar', 'COINBASE:BTCUSD': 'Bitcoin vs US Dollar',
   'COINBASE:ETHUSD': 'Ethereum vs US Dollar', 'FX:EURUSD': 'Euro vs US Dollar',
   'FX:GBPUSD': 'British Pound vs US Dollar', 'FX:USDJPY': 'US Dollar vs Japanese Yen',
   'TVC:USOIL': 'WTI Crude Oil', 'TVC:DJI': 'Dow Jones Industrial Average',
   'NASDAQ:NDX': 'Nasdaq 100 Index', 'TVC:US10Y': 'US 10-Year Treasury Yield'
 };
 let watchlist = load('tv-owner-watch', Object.keys(marketNames));
-const marketButtons = document.querySelectorAll('#owner-markets [data-symbol]');
-for (const button of marketButtons) button.addEventListener('click', () => {
-  if (prefs.symbol === button.dataset.symbol) return;
-  prefs.symbol = button.dataset.symbol;
-  applySettings();
-  renderWatchlist();
-});
 const panels = [...document.querySelectorAll('[data-panel]')];
 
 function showPanel(name) {
   $('watch').hidden = name !== 'watch';
   $('panel').hidden = name !== 'watch';
   document.querySelector('[data-panel="watch"]').setAttribute('aria-expanded', String(name === 'watch'));
+  $('current-market').setAttribute('aria-expanded', String(name === 'watch'));
+  if (name === 'watch') void refreshWatchlist();
 }
 function togglePaper() {
   $('paper').hidden = !$('paper').hidden;
@@ -97,6 +98,8 @@ $('close-panel').addEventListener('click', () => {
   showPanel('');
   document.querySelector('[data-panel="watch"]').focus();
 });
+$('current-market').onclick = () => showPanel($('watch').hidden ? 'watch' : '');
+$('add-symbol').onclick = () => { showPanel('watch'); $('ticker').focus(); };
 showPanel('');
 
 function applySettings() {
@@ -104,7 +107,7 @@ function applySettings() {
   showMarket();
   selectPaperSymbol();
 }
-const chartFields = ['theme', 'interval', 'timezone', 'style', 'drawings', 'topToolbar', 'dateRanges', 'volume', 'legend'];
+const chartFields = ['theme', 'interval', 'timezone', 'style', 'drawings', 'topToolbar', 'dateRanges', 'volume', 'legend', 'upColor', 'downColor', 'watermark', 'watermarkText'];
 const orderControls = $('orderControls');
 const settingsDialog = $('settings');
 const settingsTabs = document.querySelectorAll('[data-settings-tab]');
@@ -125,10 +128,14 @@ $('open-chart-settings').addEventListener('click', () => {
   for (const id of chartFields) {
     const field = $(id);
     if (field.type === 'checkbox') field.checked = prefs[id];
-    else field.value = prefs[id];
+    else field.value = id === 'downColor' ? palette(prefs).downColor : prefs[id];
   }
+  $('downColor').dataset.edited = 'false';
   orderControls.checked = load('owner-show-order-controls', true);
   defaultSize.value = String(load('owner-paper-default-lots', 0.01));
+  const isGold = usesExnessChart();
+  for (const option of $('interval').options) option.disabled = isGold && !goldIntervals.includes(intervals[option.value]);
+  $('interval').value = Object.keys(intervals).find(key => intervals[key] === chartTimeframe.value) || prefs.interval;
   selectSettingsPage('symbol');
   settingsDialog.showModal();
 });
@@ -142,14 +149,46 @@ $('chart-settings').addEventListener('submit', event => {
   }
   for (const id of chartFields) {
     const field = $(id);
+    if (id === 'downColor' && field.dataset.edited !== 'true' && !prefs.downColor) continue;
     prefs[id] = field.type === 'checkbox' ? field.checked : field.value;
   }
   localStorage.setItem('owner-show-order-controls', JSON.stringify(orderControls.checked));
   localStorage.setItem('owner-paper-default-lots', JSON.stringify(defaultSize.valueAsNumber));
+  if (usesLocalChart()) localStorage.setItem('owner-chart-timeframe', JSON.stringify(intervals[prefs.interval]));
   orderSize.value = defaultSize.value;
   syncOrderControls();
   applySettings();
 });
+
+$('downColor').oninput = () => { $('downColor').dataset.edited = 'true'; };
+$('open-indicators').onclick = () => {
+  $('study-sma').checked = prefs.sma;
+  $('study-ema').checked = prefs.ema;
+  $('full-tools-option').hidden = usesLocalChart();
+  $('full-tools').checked = Boolean(prefs.fullToolbar);
+  $('indicators').showModal();
+};
+$('indicators').querySelector('form').onsubmit = event => {
+  if (event.submitter?.value !== 'apply') return;
+  prefs.sma = $('study-sma').checked;
+  prefs.ema = $('study-ema').checked;
+  prefs.fullToolbar = $('full-tools').checked;
+  applySettings();
+};
+$('open-replay').onclick = () => {
+  const dialog = $('replay'), symbol = feedCode(prefs.symbol), interval = chartTimeframe.value;
+  const exness = usesExnessChart();
+  dialog.showModal();
+  mountReplay(dialog, prefs, symbol, interval, signal => exness
+    ? goldCandleHistory(activeExnessToken || savedExnessToken(),interval,null,signal)
+    : indicativeHistory(symbol,interval,signal), exness ? 'Exness Bid' : 'TradingPRO indicative history');
+};
+function paintWatermark() {
+  const mark = $('chart-watermark');
+  mark.hidden = !prefs.watermark;
+  mark.querySelector('strong').textContent = chartTimeframe.value;
+  mark.querySelector('span').textContent = prefs.watermarkText.trim() || marketNames[prefs.symbol] || feedCode(prefs.symbol);
+}
 
 const paperTabs = document.querySelectorAll('[data-paper-tab]');
 function selectPaperView(view) {
@@ -172,7 +211,10 @@ function renderWatchlist() {
     description.textContent = marketNames[symbol] || symbol;
     select.append(name, description);
     select.setAttribute('aria-pressed', String(prefs.symbol === symbol));
-    select.onclick = () => { prefs.symbol = symbol; applySettings(); renderWatchlist(); };
+    select.onclick = () => {
+      if (prefs.symbol !== symbol) { prefs.symbol = symbol; applySettings(); renderWatchlist(); }
+      if (matchMedia('(max-width: 700px)').matches) showPanel('');
+    };
     const remove = document.createElement('button');
     remove.textContent = '×';
     remove.setAttribute('aria-label', 'Remove ' + symbol);
@@ -193,15 +235,20 @@ $('watch-form').addEventListener('submit', event => {
   event.preventDefault();
   const field = $('ticker');
   const input = field.value.trim().toUpperCase();
-  const value = input.includes(':') ? input : 'BIQUOTE:' + input;
+  const code = input.replace('/','');
+  const value = input.includes(':') ? input
+    : [...watchlist,...Object.keys(marketNames)].find(symbol => feedCode(symbol) === code) || 'BIQUOTE:' + code;
   if (!/^[A-Z0-9._-]+:[A-Z0-9._!/-]+$/.test(value)) {
     field.setCustomValidity('Enter a symbol, for example XAUUSD.');
     field.reportValidity();
     return;
   }
-  if (!watchlist.includes(value)) watchlist.push(value);
+  const exists = watchlist.includes(value);
+  if (!exists) watchlist.push(value);
+  $('watch-status').textContent = feedCode(value) + (exists ? ' is already in your watchlist.' : ' added to watchlist.');
   field.value = '';
   renderWatchlist();
+  void refreshWatchlist();
 });
 $('ticker').addEventListener('input', event => event.target.setCustomValidity(''));
 renderWatchlist();
@@ -273,10 +320,52 @@ function selectPaperSymbol() {
   repaint();
   void pollQuotes();
 }
+const watchQuotes = new Map();
+let refreshingWatch = false;
+let previousGoldClose;
+async function refreshWatchlist() {
+  if ($('watch').hidden || refreshingWatch) return;
+  refreshingWatch = true;
+  const symbols = [...new Set(watchlist.map(feedCode))];
+  try {
+    async function fetchNext() {
+      while (symbols.length && !$('watch').hidden) {
+        const symbol = symbols.shift();
+        try {
+          if (symbol === goldSymbol && exnessRequested()) {
+            const token = activeExnessToken || savedExnessToken();
+            const day = new Date().toISOString().slice(0,10);
+            if (token && previousGoldClose?.day !== day) {
+              const bars = await goldCandleHistory(token,'1d',null,AbortSignal.timeout(7000));
+              if (bars.length > 1) previousGoldClose = {day,price:bars.at(-2).close};
+            }
+            continue;
+          }
+          const data = await feedRequest(encodeURIComponent(symbol),AbortSignal.timeout(5000));
+          const last = Number(data.mid), percent = data.dayDiffPercent;
+          if (Number.isFinite(last) && last > 0) watchQuotes.set(symbol,{last,percent});
+        } catch { /* Unavailable quotes keep their last reported value. */ }
+      }
+    }
+    await Promise.all([fetchNext(),fetchNext(),fetchNext()]);
+  } finally { refreshingWatch = false; repaintWatchlistQuote(); }
+}
+let goldWatchBid;
 function repaintWatchlistQuote() {
+  if ($('watch').hidden) return;
   for (const row of $('watch-items').children) {
-    const last = row.querySelector('[data-quote="last"]');
-    if (last && feedCode(row.dataset.market) === paperSymbol) last.textContent = fresh() ? priceText(quote.price) : '—';
+    const symbol = feedCode(row.dataset.market);
+    const fromGold = symbol === goldSymbol && exnessRequested();
+    const data = watchQuotes.get(symbol);
+    const last = fromGold ? goldWatchBid : symbol === paperSymbol && fresh() ? quote.price : data?.last;
+    const percent = fromGold ? (last && previousGoldClose ? (last/previousGoldClose.price-1)*100 : null) : data?.percent;
+    const change = Number.isFinite(percent) && Number.isFinite(last) && percent > -100 ? last-last/(1+percent/100) : null;
+    row.querySelector('[data-quote="last"]').textContent = priceText(last);
+    for (const [key,value] of [['change',change],['percent',percent]]) {
+      const cell = row.querySelector('[data-quote="'+key+'"]');
+      cell.textContent = Number.isFinite(value) ? (value>0 ? '+' : '') + value.toFixed(2) + (key==='percent' ? '%' : '') : '—';
+      cell.dataset.sign = value > 0 ? 'up' : value < 0 ? 'down' : '';
+    }
   }
 }
 document.addEventListener('owner-watchlist-rendered', repaintWatchlistQuote);
@@ -294,9 +383,12 @@ function repaint() {
     document.querySelector('[data-order="' + side + '"]').disabled = !current;
   }
   $('cash').textContent = money.format(account.cash);
-  $('header-cash').textContent = money.format(account.cash);
-  $('header-pnl').textContent = 'P&L ' + signedMoney(account.realized + totalPnl);
-  $('header-pnl').classList.toggle('negative', account.realized + totalPnl < 0);
+  const balance = account.cash + reserved;
+  const hasMark = current || !account.positions.length;
+  $('header-cash').textContent = money.format(balance);
+  $('header-equity').textContent = hasMark ? money.format(balance + totalPnl) : '—';
+  $('header-pnl').textContent = hasMark ? signedMoney(totalPnl) : '—';
+  $('header-pnl').dataset.sign = !hasMark ? '' : totalPnl < 0 ? 'down' : totalPnl > 0 ? 'up' : '';
   $('position-count').textContent = '(' + account.positions.length + ')';
   $('fill-count').textContent = '(' + account.history.length + ')';
   $('paper-symbol').textContent = paperSymbol;
@@ -411,6 +503,7 @@ async function applyMarketQuote(symbol, next, source) {
     if (source === 'exness' && next) {
       if (next.time <= lastExnessTime || !fresh(next)) return;
       lastExnessTime = next.time;
+      goldWatchBid = next.bid;
     }
     if (symbol === paperSymbol) quote = next;
     if (!fresh(next)) return;
@@ -678,7 +771,7 @@ $('edit-exits').addEventListener('submit', async event => {
 
 function paintPlanCard(position, current) {
   const card = $('trade-plan-card');
-  card.hidden = usesLocalChart() || !showTradePlan || !position;
+  card.hidden = !showTradePlan || !position;
   if (card.hidden) return;
   const lots = position.lots ?? position.quantity / contractSize(paperSymbol);
   $('trade-plan-position').textContent = paperSymbol + ' · ' + position.side.toUpperCase() + ' ' + priceText(lots) + ' lots';
@@ -715,11 +808,32 @@ $('demo-chart-toggle').addEventListener('click', () => {
   repaint();
 });
 const chartTimeframe = $('order-chart-timeframe');
-const storedInterval = load('owner-chart-timeframe', '15m');
-if ([...chartTimeframe.options].some(option => option.value === storedInterval)) chartTimeframe.value = storedInterval;
+function syncTimeframe() {
+  const available = usesLocalChart() ? goldIntervals : Object.values(intervals);
+  const saved = usesLocalChart() ? load('owner-chart-timeframe','15m') : intervals[prefs.interval];
+  chartTimeframe.replaceChildren(...available.map(value => new Option(value,value)));
+  chartTimeframe.value = available.includes(saved) ? saved : '15m';
+  $('quick-intervals').replaceChildren(...available.map(value => {
+    const button = actionButton(value, () => {
+      if (chartTimeframe.value === value) return;
+      chartTimeframe.value = value;
+      chartTimeframe.dispatchEvent(new Event('change'));
+    });
+    button.setAttribute('aria-pressed', String(value === chartTimeframe.value));
+    return button;
+  }));
+}
 chartTimeframe.addEventListener('change', () => {
-  localStorage.setItem('owner-chart-timeframe', JSON.stringify(chartTimeframe.value));
-  if (usesLocalChart()) void enableOrderChart();
+  const interval = chartTimeframe.value;
+  for (const button of $('quick-intervals').children) button.setAttribute('aria-pressed',String(button.textContent === interval));
+  if (usesLocalChart()) {
+    localStorage.setItem('owner-chart-timeframe', JSON.stringify(interval));
+    paintWatermark();
+    void enableOrderChart();
+  } else {
+    prefs.interval = Object.keys(intervals).find(key => intervals[key] === interval);
+    applySettings();
+  }
 });
 async function enableOrderChart() {
   if (!usesLocalChart()) return;
@@ -738,7 +852,7 @@ async function enableOrderChart() {
     const history = exness
       ? (before, signal) => goldCandleHistory(activeExnessToken || savedExnessToken(), interval, before, signal)
       : null;
-    demoChart = openDemoChart(host, symbol, interval, openExitEditor, history);
+    demoChart = openDemoChart(host, symbol, interval, openExitEditor, history, prefs);
     demoChart.symbol = symbol;
     demoChart.target = target;
     repaint();
@@ -773,5 +887,6 @@ const rememberedExnessToken = exnessRequested() ? savedExnessToken() : '';
 if (rememberedExnessToken) startExnessConnection(rememberedExnessToken);
 repaint();
 void loadFeedSymbols();
+setInterval(refreshWatchlist,30000);
 void pollQuotes();
 setInterval(pollQuotes, 5000);
