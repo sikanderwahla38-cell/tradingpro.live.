@@ -13,9 +13,6 @@ function usesLocalChart() {
 }
 
 function showMarket() {
-  for (const button of marketButtons) {
-    button.setAttribute('aria-pressed', String(button.dataset.symbol === prefs.symbol));
-  }
   const feedOnly = usesLocalChart();
   const card = $('trade-plan-card');
   card.hidden = true;
@@ -68,13 +65,6 @@ const marketNames = {
   'NASDAQ:NDX': 'Nasdaq 100 Index', 'TVC:US10Y': 'US 10-Year Treasury Yield'
 };
 let watchlist = load('tv-owner-watch', Object.keys(marketNames));
-const marketButtons = document.querySelectorAll('#owner-markets [data-symbol]');
-for (const button of marketButtons) button.addEventListener('click', () => {
-  if (prefs.symbol === button.dataset.symbol) return;
-  prefs.symbol = button.dataset.symbol;
-  applySettings();
-  renderWatchlist();
-});
 const panels = [...document.querySelectorAll('[data-panel]')];
 
 function showPanel(name) {
