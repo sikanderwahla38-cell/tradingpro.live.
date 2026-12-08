@@ -170,3 +170,19 @@ h2{font-size:16px;margin:0 0 12px}label,select,input{display:block;margin:5px 0}
 .dock-bar{flex-wrap:wrap}
 .dock-bar #plan-timeframe-label{font-size:12px}
 .chart-attribution{position:absolute;bottom:4px;right:68px;z-index:2;font-size:10px;color:#44546a;background:#fbfcfe}
+
+.owner-chart-tools{display:flex;flex-wrap:wrap;gap:5px}
+.owner-chart-tools button{min-height:32px}
+.chart-tool-dialog{width:min(430px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid #485670;border-radius:10px;background:#172131;color:#edf3ff}
+.chart-tool-dialog::backdrop{background:#0a101acc}
+#symbol-results{list-style:none;padding:0;margin:6px 0 0;max-height:42dvh;overflow:auto}
+#symbol-results button{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;margin-bottom:4px}
+#symbol-results small{color:#b8c6da}
+.indicators-fields input[type=checkbox]{width:auto;min-height:0;margin-inline-end:4px}
+#replay{width:min(900px,calc(100vw - 24px))}
+#replay-source,#replay-state{padding:6px 12px;color:#b8c6da;font-size:13px;margin:0}
+#replay-chart{height:clamp(120px,45dvh,460px)}
+.replay-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:6px 12px 12px}
+.replay-controls label{flex:1;min-width:120px;font-size:12px}
+#replay-position{width:100%;padding:0}
+@media(max-width:780px){.owner-header{flex-wrap:wrap}}

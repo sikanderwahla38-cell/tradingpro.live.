@@ -1,3 +1,4 @@
+import { intervals, indicativeHistory, mountReplay } from './chart-display.js?v=watchlist-replay';
 import { openExnessGoldFeed, goldCandleHistory } from './exness-gold-feed.js?v=e336f7e';
 import { feedRequest, feedCode } from './tradingpro-feed.js?v=e336f7e';
 import { closePosition, executionPrice, exitPrice, openPosition, profit, requiredMargin, restoreAccount, settleQuote, validateExits } from './paper-account.js?v=e336f7e';
@@ -46,7 +47,9 @@ function showMarket() {
   script.textContent = JSON.stringify({
     autosize: true, symbol: prefs.symbol, interval: prefs.interval, timezone: prefs.timezone,
     theme: prefs.theme, style: prefs.style, locale: 'en', allow_symbol_change: true,
-    watchlist: Object.keys(marketNames),
+    watchlist: watchlist.filter(symbol => !symbol.startsWith('BIQUOTE:')),
+    studies: [...(prefs.sma ? ['STD;SMA'] : []), ...(prefs.ema ? ['STD;EMA'] : [])],
+    studies_overrides: {'moving average.length': 20, 'moving average exponential.length': 50},
     hide_side_toolbar: !prefs.drawings, withdateranges: prefs.dateRanges,
     hide_top_toolbar: !prefs.topToolbar, hide_volume: !prefs.volume, hide_legend: !prefs.legend,
   });
@@ -69,6 +72,7 @@ const marketNames = {
   'NASDAQ:NDX': 'Nasdaq 100 Index', 'TVC:US10Y': 'US 10-Year Treasury Yield'
 };
 let watchlist = load('tv-owner-watch', Object.keys(marketNames));
+const feedSymbols = new Map();
 const panels = [...document.querySelectorAll('[data-panel]')];
 const tradButton = document.querySelector('[data-panel="paper"]');
 
@@ -175,7 +179,11 @@ function renderWatchlist() {
     const remove = document.createElement('button');
     remove.textContent = '×';
     remove.setAttribute('aria-label', 'Remove ' + symbol);
-    remove.onclick = () => { watchlist = watchlist.filter(item => item !== symbol); renderWatchlist(); };
+    remove.onclick = () => {
+      watchlist = watchlist.filter(item => item !== symbol);
+      if (!usesLocalChart() && !symbol.startsWith('BIQUOTE:')) showMarket();
+      renderWatchlist();
+    };
     const cells = ['last', 'change', 'percent'].map(key => {
       const cell = document.createElement('span');
       cell.dataset.quote = key;
@@ -192,18 +200,100 @@ $('watch-form').addEventListener('submit', event => {
   event.preventDefault();
   const field = $('ticker');
   const input = field.value.trim().toUpperCase();
-  const value = input.includes(':') ? input : 'BIQUOTE:' + input;
+  const value = resolveSymbol(input);
   if (!/^[A-Z0-9._-]+:[A-Z0-9._!/-]+$/.test(value)) {
     field.setCustomValidity('Enter a symbol, for example XAUUSD.');
     field.reportValidity();
     return;
   }
-  if (!watchlist.includes(value)) watchlist.push(value);
+  selectSearchSymbol(value);
   field.value = '';
-  renderWatchlist();
 });
 $('ticker').addEventListener('input', event => event.target.setCustomValidity(''));
 renderWatchlist();
+
+function resolveSymbol(value) {
+  const input = value.trim().toUpperCase();
+  if (input.includes(':')) return input;
+  return [...watchlist, ...Object.keys(marketNames)].find(symbol => feedCode(symbol) === input)
+    || 'BIQUOTE:' + input;
+}
+
+function selectSearchSymbol(symbol) {
+  if (!watchlist.includes(symbol)) watchlist.push(symbol);
+  prefs.symbol = symbol;
+  applySettings();
+  renderWatchlist();
+  $('symbol-search').close();
+  message(feedCode(symbol) + ' · saved in watchlist');
+}
+
+function renderSymbolResults() {
+  const query = $('symbol-query').value.trim().toUpperCase();
+  const choices = new Map([...Object.entries(marketNames), ...watchlist.map(symbol => [symbol, marketNames[symbol] || ''])]);
+  const listedCodes = new Set([...choices.keys()].map(feedCode));
+  for (const [code, description] of feedSymbols) {
+    if (!listedCodes.has(code)) choices.set('BIQUOTE:' + code, description);
+  }
+  const rows = [...choices].filter(([code, name]) => (code + ' ' + name).toUpperCase().includes(query)).slice(0, 12);
+  $('symbol-results').replaceChildren(...rows.map(([symbol, name]) => {
+    const row = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    const ticker = document.createElement('strong');
+    ticker.textContent = symbol;
+    const description = document.createElement('small');
+    description.textContent = name;
+    button.append(ticker, description);
+    button.addEventListener('click', () => selectSearchSymbol(symbol));
+    row.append(button);
+    return row;
+  }));
+}
+$('open-symbol-search').addEventListener('click', () => {
+  const field = $('symbol-query');
+  field.value = '';
+  field.setCustomValidity('');
+  renderSymbolResults();
+  $('symbol-search').showModal();
+  field.focus();
+});
+$('symbol-query').addEventListener('input', event => {
+  event.target.setCustomValidity('');
+  renderSymbolResults();
+});
+$('symbol-search-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const field = $('symbol-query');
+  const symbol = resolveSymbol(field.value);
+  if (!/^[A-Z0-9._-]+:[A-Z0-9._!/-]+$/.test(symbol)) {
+    field.setCustomValidity('Enter a symbol such as EURUSD or FX:EURUSD.');
+    field.reportValidity();
+    return;
+  }
+  selectSearchSymbol(symbol);
+});
+$('open-indicators').addEventListener('click', () => {
+  $('study-sma').checked = Boolean(prefs.sma);
+  $('study-ema').checked = Boolean(prefs.ema);
+  $('indicators').showModal();
+});
+$('indicators').querySelector('form').addEventListener('submit', event => {
+  if (event.submitter?.value !== 'apply') return;
+  prefs.sma = $('study-sma').checked;
+  prefs.ema = $('study-ema').checked;
+  applySettings();
+});
+$('open-replay').addEventListener('click', () => {
+  const dialog = $('replay');
+  const symbol = feedCode(prefs.symbol);
+  const interval = usesLocalChart() ? $('order-chart-timeframe').value : (intervals[prefs.interval] || '15m');
+  const exness = usesExnessChart();
+  dialog.showModal();
+  mountReplay(dialog, prefs, symbol, interval, signal => exness
+    ? goldCandleHistory(activeExnessToken || savedExnessToken(), interval, null, signal)
+    : indicativeHistory(symbol, interval, signal), exness ? 'Exness Bid' : 'TradingPRO indicative history');
+});
 
 let paperSymbol = feedCode(prefs.symbol);
 let demoKey = paperKey(paperSymbol);
@@ -548,7 +638,9 @@ async function loadFeedSymbols() {
   try {
     const data = await feedRequest('symbols', AbortSignal.timeout(12000));
     const names = new Map(data.filter(item => item.hasData && item.isActive).map(item => [item.name, item.description]));
-    $('feed-symbols').replaceChildren(...[...names].sort().map(([name, description]) => new Option(description || name, name)));
+    for (const [name, description] of [...names].sort()) feedSymbols.set(name, description || name);
+    $('feed-symbols').replaceChildren(...[...feedSymbols].map(([name, description]) => new Option(description, name)));
+    if ($('symbol-search').open) renderSymbolResults();
   } catch (error) { console.warn('TradingPRO symbol search unavailable', error); }
 }
 
@@ -736,14 +828,14 @@ async function enableOrderChart() {
   chartTarget = target;
   const request = ++chartRequest;
   try {
-    const { openDemoChart } = await import('./demo-chart.js?v=e336f7e');
+    const { openDemoChart } = await import('./demo-chart.js?v=watchlist-replay');
     if (request !== chartRequest || symbol !== feedCode(prefs.symbol)) return;
     demoChart?.close();
     demoChart = null;
     const history = exness
       ? (before, signal) => goldCandleHistory(activeExnessToken || savedExnessToken(), interval, before, signal)
       : null;
-    demoChart = openDemoChart(host, symbol, interval, openExitEditor, history);
+    demoChart = openDemoChart(host, symbol, interval, openExitEditor, history, prefs);
     demoChart.symbol = symbol;
     demoChart.target = target;
     repaint();

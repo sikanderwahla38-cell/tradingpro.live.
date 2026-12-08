@@ -3,11 +3,16 @@
 <title>TradingPRO | Owner Chart</title>
 <style>
 :root{color-scheme:dark;font:14px system-ui,sans-serif;background:#131722;color:#dde4ef}body{margin:0;display:flex;flex-direction:column;height:100dvh}.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px}h1{font-size:15px;margin:0 10px 0 0}button{background:#202734;color:inherit;border:1px solid #364456;border-radius:4px;padding:5px 9px;cursor:pointer}button[aria-pressed=true]{border-color:#54a69c;color:#acf3e8}#chart{flex:1;min-height:0}.tradingview-widget-container{height:100%;display:flex;flex-direction:column}.tradingview-widget-container__widget{flex:1;min-height:0}.tradingview-widget-copyright{text-align:center;padding:4px;font-size:12px}.tradingview-widget-copyright a{color:#bdceec}
-</style><script type="module" src="./owner-terminal.js?v=chart-orders"></script><link rel="stylesheet" href="./owner-terminal.css?v=chart-orders"></head>
+</style><script type="module" src="./owner-terminal.js?v=watchlist-replay"></script><link rel="stylesheet" href="./owner-terminal.css?v=watchlist-replay"></head>
 <body>
 
 <header class="owner-header">
   <strong class="owner-brand">Trading<span>PRO</span></strong>
+  <nav class="owner-chart-tools" aria-label="Chart controls">
+    <button type="button" id="open-symbol-search" aria-haspopup="dialog" aria-controls="symbol-search">Search Symbol</button>
+    <button type="button" id="open-indicators" aria-haspopup="dialog" aria-controls="indicators">Indicators</button>
+    <button type="button" id="open-replay" aria-haspopup="dialog" aria-controls="replay">Replay</button>
+  </nav>
   <div class="owner-account">
     <button type="button" data-panel="paper" aria-label="Paper Trading" title="Paper Trading" aria-expanded="false" aria-controls="trade-dock"><span>TRAD</span></button>
     <button type="button" id="open-chart-settings" aria-label="Settings" title="Chart and trade settings" aria-haspopup="dialog" aria-controls="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v8m-4-4h8M5 5h14v14H5z"/></svg></button>
@@ -41,6 +46,27 @@
 <form id="watch-form"><label for="ticker">Add symbol</label><input id="ticker" list="feed-symbols" placeholder="Search symbol" required maxlength="45"><button>Add</button></form><datalist id="feed-symbols"></datalist>
 <div class="wl-cols" aria-hidden="true"><span>Symbol</span><span>Last</span><span>Chg</span><span>Chg%</span></div><ul id="watch-items" aria-label="Watchlist symbols"></ul></section>
 </aside>
+<dialog id="symbol-search" class="chart-tool-dialog" aria-labelledby="symbol-search-title">
+  <header class="trade-dialog-head"><h2 id="symbol-search-title">Search Symbol</h2><button type="button" data-close="symbol-search" aria-label="Close symbol search">×</button></header>
+  <form id="symbol-search-form" class="trade-dialog-body">
+    <label for="symbol-query">Symbol or pair</label>
+    <input id="symbol-query" type="search" maxlength="45" required autocomplete="off" placeholder="Search EURUSD, BTCUSD or EXCHANGE:SYMBOL">
+    <button type="submit">Open and add to watchlist</button>
+    <ul id="symbol-results" aria-label="Matching symbols"></ul>
+  </form>
+</dialog>
+<dialog id="indicators" class="chart-tool-dialog" aria-labelledby="indicator-title"><form method="dialog">
+  <header class="trade-dialog-head"><h2 id="indicator-title">Indicators</h2><button aria-label="Close indicators">×</button></header>
+  <div class="trade-dialog-body indicators-fields">
+    <label><input id="study-sma" type="checkbox"> Simple moving average (20)</label>
+    <label><input id="study-ema" type="checkbox"> Exponential moving average (50)</label>
+    <button value="apply">Apply</button>
+  </div>
+</form></dialog>
+<dialog id="replay" class="chart-tool-dialog" aria-labelledby="replay-title"><header class="trade-dialog-head"><h2 id="replay-title">Bar replay</h2><button type="button" data-close="replay" aria-label="Close replay">×</button></header>
+<p id="replay-source"></p><div id="replay-chart"></div>
+<p id="replay-state" role="status"></p><div class="replay-controls"><label>Replay position <input type="range" id="replay-position" min="1" max="1" value="1"></label>
+<button id="replay-play" type="button">Play</button><button id="replay-step" type="button">Next candle</button><button id="replay-retry" type="button" hidden>Retry</button></div></dialog>
 <dialog id="order-ticket" aria-labelledby="ticket-symbol">
 <form id="order">
   <header class="trade-dialog-head"><h2 id="ticket-symbol"></h2><button type="button" data-close="order-ticket" aria-label="Close order ticket">×</button></header>
