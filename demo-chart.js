@@ -1,4 +1,4 @@
-import { addAverages, candleStyle, canvasOptions, indicativeHistory } from './chart-display.js';
+import { addAverages, candleStyle, canvasOptions, indicativeHistory } from './chart-display.js?v=fb37f4a840f4';
 import { createChart, CandlestickSeries } from './vendor/lightweight-charts-5.0.8.mjs';
 
 const intervalSeconds = { '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 };
