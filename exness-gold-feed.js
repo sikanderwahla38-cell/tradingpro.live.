@@ -37,7 +37,13 @@ export function openExnessGoldFeed(token, onQuote, onState) {
       if (event.code === 4403) { onState('Exness denied access. Check that the API key can read this account and access the feed.'); return; }
       if (event.code === 4429) { onState('Connection limit reached. Wait a minute before reconnecting.'); return; }
       if (event.code === 1013) { onState('Exness feed unavailable. Check Worker setup and reconnect.'); return; }
-      if (retries >= 3) { onState('Exness feed disconnected. Reconnect to try again.'); return; }
+      if (retries >= 3) {
+        const detail = event.code === 1011 && /^(?:Exness (?:access point discovery failed(?: HTTP \d{3})?|tick handshake (?:failed|HTTP \d{3})|stream disconnected)|TradingPRO Worker could not start the Exness stream)$/.test(event.reason)
+          ? event.reason + '.'
+          : 'Exness feed disconnected (WebSocket ' + event.code + ').';
+        onState(detail + ' Reconnect to try again.');
+        return;
+      }
       onState('Exness feed disconnected. Reconnecting…');
       timer = setTimeout(connect, 4000 * 2 ** retries++);
     });
