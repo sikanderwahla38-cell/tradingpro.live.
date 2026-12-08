@@ -112,7 +112,8 @@
   <div class="trade-dialog-body">
     <p>XAUUSD Bid/Ask for paper trading. TradingView candles use their own feed.</p>
     <label for="exness-feed-token">TradingPRO feed token</label>
-    <input id="exness-feed-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="32" maxlength="256" required>
+    <input id="exness-feed-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" minlength="6" maxlength="256" required aria-describedby="exness-token-help">
+    <p id="exness-token-help">Enter the token saved in Cloudflare. Minimum 6 characters.</p>
     <p id="exness-feed-state" role="status"></p>
     <button type="submit">Connect Exness</button>
     <button id="exness-use-indicative" type="button">Use indicative feed</button>

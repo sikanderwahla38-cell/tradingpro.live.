@@ -35,7 +35,7 @@ export function openExnessGoldFeed(token, onQuote, onState) {
       }
       if (event.code === 4401) { onState('Exness rejected the signing credentials. Check that the API key ID and private signing key match.'); return; }
       if (event.code === 4403) { onState('Exness denied access. Check that the API key can read this account and access the feed.'); return; }
-      if (event.code === 4429) { onState('Exness rate limit reached. Wait before reconnecting.'); return; }
+      if (event.code === 4429) { onState('Connection limit reached. Wait a minute before reconnecting.'); return; }
       if (event.code === 1013) { onState('Exness feed unavailable. Check Worker setup and reconnect.'); return; }
       if (retries >= 3) { onState('Exness feed disconnected. Reconnect to try again.'); return; }
       onState('Exness feed disconnected. Reconnecting…');

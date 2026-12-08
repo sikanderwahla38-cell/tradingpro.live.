@@ -459,7 +459,7 @@ $('exness-feed-form').addEventListener('submit', async event => {
   event.preventDefault();
   const token = $('exness-feed-token').value.trim();
   $('exness-feed-token').value = '';
-  if (token.length < 32) { setExnessState('Enter the TradingPRO feed token.'); return; }
+  if (token.length < 6) { setExnessState('Enter at least 6 characters.'); return; }
   event.submitter.disabled = true;
   try {
     await setGoldFeed(true);
