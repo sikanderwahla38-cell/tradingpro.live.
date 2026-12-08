@@ -14,6 +14,10 @@ function usesLocalChart() {
 
 function showMarket() {
   const feedOnly = usesLocalChart();
+  const quickOrders = $('quick-orders');
+  quickOrders.classList.toggle('has-chart-toolbar', !feedOnly && prefs.topToolbar);
+  quickOrders.classList.toggle('has-drawing-toolbar', !feedOnly && prefs.drawings);
+  quickOrders.classList.toggle('is-local-chart', feedOnly);
   const card = $('trade-plan-card');
   card.hidden = true;
   host.after(card);
