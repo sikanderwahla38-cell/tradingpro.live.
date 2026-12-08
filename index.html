@@ -1,27 +1,30 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TradingPRO | Owner Chart</title>
-<style>
-:root{color-scheme:dark;font:14px system-ui,sans-serif;background:#131722;color:#dde4ef}body{margin:0;display:flex;flex-direction:column;height:100dvh}.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px}h1{font-size:15px;margin:0 10px 0 0}button{background:#202734;color:inherit;border:1px solid #364456;border-radius:4px;padding:5px 9px;cursor:pointer}button[aria-pressed=true]{border-color:#54a69c;color:#acf3e8}#chart{flex:1;min-height:0}.tradingview-widget-container{height:100%;display:flex;flex-direction:column}.tradingview-widget-container__widget{flex:1;min-height:0}.tradingview-widget-copyright{text-align:center;padding:4px;font-size:12px}.tradingview-widget-copyright a{color:#bdceec}
-</style><script type="module" src="./owner-terminal.js"></script><link rel="stylesheet" href="./owner-terminal.css"></head>
+<meta name="color-scheme" content="light dark"><script type="module" src="./owner-terminal.js"></script><link rel="stylesheet" href="./owner-terminal.css"></head>
 <body>
-
 <header class="owner-header">
-  <strong class="owner-brand">Trading<span>PRO</span></strong>
-  <div id="quick-orders" role="group" aria-label="Paper trade quotes">
-    <button type="button" class="trade-sell" data-order="sell" aria-haspopup="dialog" disabled>Sell <strong id="header-sell-price">—</strong></button>
-    <button type="button" class="trade-buy" data-order="buy" aria-haspopup="dialog" disabled>Buy <strong id="header-buy-price">—</strong></button>
-  </div>
-  <nav id="owner-markets" aria-label="Quick markets">
-    <button type="button" data-symbol="COINBASE:BTCUSD">BTC/USD</button>
-    <button type="button" data-symbol="COINBASE:ETHUSD">ETH/USD</button>
-    <button type="button" data-symbol="FX:EURUSD">EUR/USD</button>
-    <button type="button" data-symbol="OANDA:XAUUSD">XAU/USD</button>
-  </nav>
-  <button type="button" id="demo-summary" class="demo-summary" aria-controls="paper"><span>TRAD</span><strong id="header-cash">—</strong><strong id="header-pnl">—</strong></button>
+  <strong class="owner-brand" aria-label="TradingPRO">Trading<span>PRO</span></strong>
+  <button id="current-market" type="button" aria-label="Select chart symbol" aria-controls="panel" title="Select chart symbol"><strong id="active-symbol">XAUUSD</strong> <span aria-hidden="true">⌄</span></button>
+  <button type="button" id="demo-summary" aria-label="Paper account for the selected pair" aria-controls="paper">
+    <span>Balance<strong id="header-cash">—</strong></span><span>Equity<strong id="header-equity">—</strong></span><span>P&amp;L<strong id="header-pnl">—</strong></span>
+  </button>
 </header>
+<nav id="chart-tools" aria-label="Chart toolbar">
+  <div id="quick-intervals" role="group" aria-label="Chart intervals"></div>
+  <label id="plan-timeframe-label"><select id="order-chart-timeframe" aria-label="Chart timeframe"></select></label>
+  <button id="open-indicators" type="button" aria-haspopup="dialog"><span aria-hidden="true">ƒₓ</span> Indicators</button>
+  <button id="open-replay" type="button" aria-haspopup="dialog"><svg viewBox="0 0 18 16" aria-hidden="true"><path d="m8 3-6 5 6 5V3Zm8 0-6 5 6 5V3Z"/></svg> Replay</button>
+  <button id="add-symbol" type="button" aria-label="Add symbol to watchlist" title="Add symbol to watchlist">＋</button>
+</nav>
 <div class="workspace">
-<main id="chart" aria-label="Market chart"></main>
+<section class="chart-column" aria-label="Chart and quotes">
+  <div id="quick-orders" role="group" aria-label="Paper trade quotes">
+    <button type="button" class="trade-sell" data-order="sell" aria-haspopup="dialog" disabled><strong id="header-sell-price">—</strong><span>Sell</span></button>
+    <button type="button" class="trade-buy" data-order="buy" aria-haspopup="dialog" disabled><strong id="header-buy-price">—</strong><span>Buy</span></button>
+  </div>
+  <div class="plot"><main id="chart" aria-label="Market chart"></main>
+  <div class="watermark" id="chart-watermark" aria-hidden="true"><strong></strong><span></span></div>
 <aside id="trade-plan-card" aria-label="Trade plan" hidden>
   <header><strong id="trade-plan-position"></strong><button id="trade-plan-hide" type="button" aria-label="Hide trade plan">×</button></header>
   <dl>
@@ -31,13 +34,22 @@
     <dt>P&amp;L</dt><dd id="trade-plan-pnl"></dd>
   </dl>
   <button id="trade-plan-edit" type="button" aria-haspopup="dialog">Edit TP/SL</button>
-</aside>
+</aside></div></section>
 <aside id="panel" aria-label="Chart tools" hidden>
 <button type="button" id="close-panel" class="close-panel" aria-label="Close chart panel">×</button>
 <section id="watch" hidden><h2>Watchlist</h2>
 <form id="watch-form"><label for="ticker">Add symbol</label><input id="ticker" list="feed-symbols" placeholder="Search symbol" required maxlength="45"><button>Add</button></form><datalist id="feed-symbols"></datalist>
+<p id="watch-status" role="status"></p>
 <div class="wl-cols" aria-hidden="true"><span>Symbol</span><span>Last</span><span>Chg</span><span>Chg%</span></div><ul id="watch-items" aria-label="Watchlist symbols"></ul></section>
 </aside>
+<dialog id="indicators" aria-labelledby="indicator-title"><form method="dialog">
+<header class="trade-dialog-head"><h2 id="indicator-title">Indicators</h2><button aria-label="Close indicators">×</button></header>
+<div class="trade-dialog-body"><label><input id="study-sma" type="checkbox"> Simple moving average (20)</label>
+<label><input id="study-ema" type="checkbox"> Exponential moving average (50)</label><label id="full-tools-option"><input id="full-tools" type="checkbox"> Show full TradingView toolbar</label><button value="apply">Apply</button></div></form></dialog>
+<dialog id="replay" aria-labelledby="replay-title"><header class="trade-dialog-head"><h2 id="replay-title">Bar replay</h2><button type="button" data-close="replay" aria-label="Close replay">×</button></header>
+<p id="replay-source"></p><div id="replay-chart"></div>
+<p id="replay-state" role="status"></p><div class="replay-controls"><label>Replay position <input type="range" id="replay-position" min="1" max="1" value="1"></label>
+<button id="replay-play" type="button">Play</button><button id="replay-step" type="button">Next candle</button><button id="replay-retry" type="button" hidden>Retry</button></div></dialog>
 <dialog id="order-ticket" aria-labelledby="ticket-symbol">
 <form id="order">
   <header class="trade-dialog-head"><h2 id="ticket-symbol"></h2><button type="button" data-close="order-ticket" aria-label="Close order ticket">×</button></header>
@@ -89,6 +101,8 @@
 <label>Default interval <select id="interval"><option value="1">1 minute</option><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="60">1 hour</option><option value="240">4 hours</option><option value="D">1 day</option></select></label>
 <label>Time zone <select id="timezone"><option value="Etc/UTC">UTC</option><option value="Asia/Karachi">Pakistan</option><option value="Europe/London">London</option><option value="America/New_York">New York</option></select></label>
 <label>Chart type <select id="style"><option value="1">Candles</option><option value="0">Bars</option><option value="2">Line</option><option value="3">Area</option><option value="8">Heikin Ashi</option></select></label>
+<label>Rising candle <input id="upColor" type="color"></label>
+<label>Falling candle <input id="downColor" type="color"></label>
 </section><section data-settings-page="status"><h3>Chart information</h3>
 <label><input id="legend" type="checkbox"> Symbol description</label>
 <label><input id="volume" type="checkbox"> Volume</label>
@@ -96,6 +110,8 @@
 <label><input id="dateRanges" type="checkbox"> Date ranges</label>
 </section><section data-settings-page="canvas"><h3>Appearance</h3>
 <label>Theme <select id="theme"><option value="dark">Dark</option><option value="light">Light</option></select></label>
+<label><input id="watermark" type="checkbox"> Show chart watermark</label>
+<label>Watermark text <input type="text" id="watermarkText" maxlength="60" placeholder="Current symbol description"></label>
 <label><input id="topToolbar" type="checkbox"> Top toolbar</label>
 <label><input id="drawings" type="checkbox"> Drawing toolbar</label>
 </section><section data-settings-page="trading"><h3>General</h3>
@@ -123,23 +139,23 @@
 </dialog>
 <nav aria-label="Chart panels" class="rail">
 <button type="button" data-panel="watch" aria-label="Watchlist" title="Watchlist" aria-expanded="false" aria-controls="panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16l-6-4-6 4z"/></svg></button>
-<button type="button" data-panel="paper" aria-label="Paper Trading" title="Paper Trading" aria-expanded="false" aria-controls="paper"><span>TRAD</span></button>
-<button type="button" id="open-chart-settings" aria-label="Settings" title="Chart and trade settings" aria-haspopup="dialog" aria-controls="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v8m-4-4h8M5 5h14v14H5z"/></svg></button>
+<button type="button" data-panel="paper" aria-label="Paper Trading" title="Paper Trading" aria-expanded="false" aria-controls="paper"><span aria-hidden="true">≡</span></button>
+<button type="button" id="open-chart-settings" aria-label="Settings" title="Chart and trade settings" aria-haspopup="dialog" aria-controls="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16M9 4v6m6 4v6"/></svg></button>
 
 </nav>
 </div>
 <footer id="trade-dock">
   <div class="dock-bar">
-    <button type="button" id="trade-dock-toggle" aria-expanded="false" aria-controls="paper">Paper trading <span id="position-count">(0)</span></button>
+    <button type="button" id="trade-dock-toggle" aria-expanded="false" aria-controls="paper">Paper Trading <span id="position-count">(0)</span></button>
     <button type="button" id="exness-feed-open" aria-haspopup="dialog">Exness feed</button>
-      <label id="plan-timeframe-label" hidden>Timeframe <select id="order-chart-timeframe" aria-label="Chart timeframe"><option value="15m">15 minutes</option><option value="1h">1 hour</option><option value="4h">4 hours</option><option value="1d">1 day</option></select></label>
+
     <p id="message" role="status"></p>
   </div>
   <section id="paper" aria-label="Paper trading" hidden>
     <div class="dock-tools">
       <div class="pt-tabs" role="group" aria-label="Paper trading views">
-        <button type="button" data-paper-tab="positions">Open Positions</button>
-        <button type="button" data-paper-tab="history">Trade History <span id="fill-count">(0)</span></button>
+        <button type="button" data-paper-tab="positions">Positions</button>
+        <button type="button" data-paper-tab="history">History <span id="fill-count">(0)</span></button>
       </div>
       <button type="button" id="demo-chart-toggle" aria-pressed="false">Trade plan</button>
     </div>
