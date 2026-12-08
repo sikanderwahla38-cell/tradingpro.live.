@@ -1,9 +1,10 @@
-import { addAverages, candleStyle, canvasOptions, indicativeHistory } from './chart-display.js?v=fb37f4a840f4';
-import { createChart, CandlestickSeries } from './vendor/lightweight-charts-5.0.8.mjs';
+import { feedRequest } from './tradingpro-feed.js?v=e336f7e';
+import { createChart, CandlestickSeries, ColorType } from './vendor/lightweight-charts-5.0.8.mjs?v=e336f7e';
 
+const historyLimit = 1000;
 const intervalSeconds = { '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 };
 
-export function openDemoChart(host, symbol, interval, onMove, exnessHistory, settings) {
+export function openDemoChart(host, symbol, interval, onMove, exnessHistory = null) {
   const seconds = intervalSeconds[interval];
   const title = symbol + (exnessHistory ? ' · Exness Bid · ' : ' · TradingPRO · ') + interval;
   const area = document.createElement('div');
@@ -16,11 +17,15 @@ export function openDemoChart(host, symbol, interval, onMove, exnessHistory, set
   status.textContent = 'Loading ' + title;
   area.append(canvas, controls, status);
   host.replaceChildren(area);
-  const chart = createChart(canvas, canvasOptions(settings));
+  const chart = createChart(canvas, {
+    autoSize: true,
+    localization: {locale:'en-US'},
+    layout: { background: {type:ColorType.Solid,color:'#fbfcfe'}, textColor:'#263449' },
+    timeScale: {timeVisible:true},
+  });
   let plan = null;
   let dragging = false;
   const candles = chart.addSeries(CandlestickSeries, {
-    ...candleStyle(settings),
     priceFormat:exnessHistory ? {type:'price',precision:3,minMove:0.001} : {type:'price',precision:6,minMove:0.000001},
     autoscaleInfoProvider: original => {
       const scale = original();
@@ -35,8 +40,6 @@ export function openDemoChart(host, symbol, interval, onMove, exnessHistory, set
       };
     },
   });
-  const updateAverages = addAverages(chart,settings);
-  const hasAverages = settings.sma || settings.ema;
   const attribution = document.createElement('a');
   attribution.className = 'chart-attribution';
   attribution.href = 'https://www.tradingview.com/';
@@ -70,7 +73,11 @@ export function openDemoChart(host, symbol, interval, onMove, exnessHistory, set
 
   async function history(before) {
     if (exnessHistory) return exnessHistory(before, abort.signal);
-    return indicativeHistory(symbol,interval,abort.signal);
+    const query = new URLSearchParams({interval, limit:String(historyLimit)});
+    const data = await feedRequest(encodeURIComponent(symbol) + '/ohlc?' + query, abort.signal);
+    return data.bars.map(({openTime,open,high,low,close}) => ({
+      time:Date.parse(openTime) / 1000, open, high, low, close,
+    })).filter(bar => Number.isFinite(bar.time));
   }
 
   function appendQuote(quote) {
@@ -83,7 +90,6 @@ export function openDemoChart(host, symbol, interval, onMove, exnessHistory, set
       ? {...latest,high:Math.max(latest.high,price),low:Math.min(latest.low,price),close:price}
       : {time,open:price,high:price,low:price,close:price};
     candles.update(latest);
-    if (hasAverages) updateAverages(candles.data());
   }
 
   async function loadBars(older = false) {
@@ -104,7 +110,6 @@ export function openDemoChart(host, symbol, interval, onMove, exnessHistory, set
       const bars = [...combined.values()].sort((a,b) => a.time - b.time);
       if (!bars.length) throw Error('No candle history available.');
       candles.setData(bars);
-      if (hasAverages) updateAverages(bars);
       latest = bars.at(-1);
       for (const tick of pendingTicks) appendQuote(tick);
       if (!ready) {
