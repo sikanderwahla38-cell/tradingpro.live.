@@ -1,15 +1,30 @@
 const endpoint = 'wss://tradingpro-exness-feed.sikanderwahla38.workers.dev/browser-ticks';
 
-export function openExnessGoldFeed(token, onQuote, onState) {
+export function openExnessGoldFeed(token, onQuote, onState, onTokenRejected = () => {}) {
   let socket;
   let timer;
   let retries = 0;
   let stopped = false;
   let lastTime = -Infinity;
+  let onlineListener;
+
+  function queueReconnect(status, minDelay = 0) {
+    const delay = Math.max(minDelay, 4000 * 2 ** Math.min(retries++, 4));
+    onState(status + ' Reconnecting automatically…');
+    timer = setTimeout(connect, delay + Math.random() * 1000);
+  }
 
   function connect() {
+    if (stopped) return;
+    if (navigator.onLine === false) {
+      onState('Offline. Exness will reconnect when you are back online.');
+      onlineListener = () => { onlineListener = undefined; connect(); };
+      window.addEventListener('online', onlineListener, {once:true});
+      return;
+    }
     socket = new WebSocket(endpoint);
     const current = socket;
+    let announcedConnection = false;
     onState('Connecting to Exness…');
     current.addEventListener('open', () => {
       if (!stopped && current === socket) current.send(JSON.stringify({token}));
@@ -24,34 +39,37 @@ export function openExnessGoldFeed(token, onQuote, onState) {
           !Number.isFinite(bid) || !Number.isFinite(ask) || !(bid > 0 && bid <= ask)) return;
       lastTime = time;
       retries = 0;
-      onState('Exness connected');
+      if (!announcedConnection) {
+        announcedConnection = true;
+        onState('Exness connected');
+      }
       onQuote({bid, ask, time, price:(bid + ask) / 2});
     });
     current.addEventListener('close', event => {
       if (stopped || current !== socket) return;
-      if (event.code === 1008) { onState('Feed token rejected.'); return; }
+      if (event.code === 1008 && event.reason === 'Invalid feed token') {
+        onTokenRejected();
+        onState('Feed token rejected. Enter the current feed token.');
+        return;
+      }
       if (event.code === 4400 && /^Check EXN_[A-Z_]+(?: format)?$/.test(event.reason)) {
         onState(event.reason + ' in Cloudflare Worker settings.'); return;
       }
       if (event.code === 4401) { onState('Exness rejected the signing credentials. Check that the API key ID and private signing key match.'); return; }
       if (event.code === 4403) { onState('Exness denied access. Check that the API key can read this account and access the feed.'); return; }
-      if (event.code === 4429) { onState('Connection limit reached. Wait a minute before reconnecting.'); return; }
-      if (event.code === 1013) { onState('Exness feed unavailable. Check Worker setup and reconnect.'); return; }
-      if (retries >= 3) {
-        const detail = event.code === 1011 && /^(?:Exness (?:access point discovery failed(?: HTTP \d{3})?|tick handshake (?:failed|HTTP \d{3})|stream disconnected)|TradingPRO Worker could not start the Exness stream)$/.test(event.reason)
-          ? event.reason + '.'
-          : 'Exness feed disconnected (WebSocket ' + event.code + ').';
-        onState(detail + ' Reconnect to try again.');
-        return;
-      }
-      onState('Exness feed disconnected. Reconnecting…');
-      timer = setTimeout(connect, 4000 * 2 ** retries++);
+      if (event.code === 4429) { queueReconnect('Connection limit reached.', 65000); return; }
+      if (event.code === 1013) { queueReconnect('Exness feed temporarily unavailable.', 65000); return; }
+      const detail = event.code === 1011 && /^(?:Exness (?:access point discovery failed(?: HTTP \d{3})?|tick handshake (?:failed|HTTP \d{3})|stream disconnected)|TradingPRO Worker could not start the Exness stream)$/.test(event.reason)
+        ? event.reason + '.'
+        : 'Exness feed disconnected (WebSocket ' + event.code + ').';
+      queueReconnect(detail);
     });
   }
   connect();
   return () => {
     stopped = true;
     clearTimeout(timer);
-    socket.close();
+    if (onlineListener) window.removeEventListener('online', onlineListener);
+    socket?.close();
   };
 }

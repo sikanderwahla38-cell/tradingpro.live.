@@ -212,9 +212,11 @@ let submittingOrder = false;
 let polling = false;
 let pollAgain = false;
 const goldFeedSetting = 'owner-use-exness-gold-feed';
+const goldFeedTokenKey = 'owner-exness-feed-token';
 const goldSymbol = 'XAUUSD';
 const exnessRequested = () => load(goldFeedSetting, false) === true;
 let stopExness;
+let activeExnessToken;
 let lastExnessTime = -Infinity;
 
 const orderSize = $('size');
@@ -444,35 +446,57 @@ async function setGoldFeed(enabled) {
 function resetExnessConnection() {
   stopExness?.();
   stopExness = undefined;
+  activeExnessToken = undefined;
   lastExnessTime = -Infinity;
   if (paperSymbol === goldSymbol) quote = null;
 }
 function setExnessState(status) {
   $('exness-feed-state').textContent = status;
-  if (status !== 'Exness connected' && paperSymbol === goldSymbol && exnessRequested()) {
+  if (!status.startsWith('Exness connected') && paperSymbol === goldSymbol && exnessRequested()) {
     quote = null;
     repaint();
   }
 }
+function savedExnessToken() {
+  const token = load(goldFeedTokenKey, '');
+  return typeof token === 'string' && token.length >= 6 && token.length <= 256 ? token : '';
+}
+function forgetExnessToken() {
+  try { localStorage.removeItem(goldFeedTokenKey); } catch {}
+}
+function startExnessConnection(token) {
+  resetExnessConnection();
+  activeExnessToken = token;
+  let rememberToken = true;
+  stopExness = openExnessGoldFeed(token, next => {
+    if (rememberToken && savedExnessToken() !== token) {
+      rememberToken = false;
+      try { localStorage.setItem(goldFeedTokenKey, JSON.stringify(token)); }
+      catch { setExnessState('Exness connected. This browser could not save the feed token.'); }
+    }
+    void applyMarketQuote(goldSymbol, next, 'exness').then(repaint);
+  }, setExnessState, () => {
+    if (savedExnessToken() === token) forgetExnessToken();
+    activeExnessToken = undefined;
+  });
+}
 $('exness-feed-open').addEventListener('click', () => $('exness-feed-dialog').showModal());
 $('exness-feed-form').addEventListener('submit', async event => {
   event.preventDefault();
-  const token = $('exness-feed-token').value.trim();
+  const token = $('exness-feed-token').value.trim() || savedExnessToken();
   $('exness-feed-token').value = '';
   if (token.length < 6) { setExnessState('Enter at least 6 characters.'); return; }
   event.submitter.disabled = true;
   try {
     await setGoldFeed(true);
-    resetExnessConnection();
-    stopExness = openExnessGoldFeed(token, next => {
-      void applyMarketQuote(goldSymbol, next, 'exness').then(repaint);
-    }, setExnessState);
+    startExnessConnection(token);
   } catch (error) { setExnessState(error.message); }
   finally { event.submitter.disabled = false; }
 });
 $('exness-use-indicative').addEventListener('click', async () => {
   try {
     await setGoldFeed(false);
+    forgetExnessToken();
     resetExnessConnection();
     setExnessState('Using the indicative feed.');
     repaint();
@@ -691,12 +715,17 @@ for (const id of ['open-positions', 'pending-orders']) {
 }
 window.addEventListener('storage', event => {
   if (event.key === demoKey) repaint();
-  if (event.key !== goldFeedSetting) return;
-  resetExnessConnection();
+  if (event.key !== goldFeedSetting && event.key !== goldFeedTokenKey && event.key !== null) return;
+  const token = exnessRequested() ? savedExnessToken() : '';
+  if (token && token === activeExnessToken) return;
+  if (token) startExnessConnection(token);
+  else resetExnessConnection();
   repaint();
   void pollQuotes();
 });
 showMarket();
+const rememberedExnessToken = exnessRequested() ? savedExnessToken() : '';
+if (rememberedExnessToken) startExnessConnection(rememberedExnessToken);
 repaint();
 void loadFeedSymbols();
 void pollQuotes();
