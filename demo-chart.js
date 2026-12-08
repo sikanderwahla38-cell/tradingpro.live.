@@ -1,7 +1,7 @@
-import { addAverages, candleStyle, canvasOptions, indicativeHistory } from './chart-display.js?v=fb37f4a840f4';
-import { createChart, CandlestickSeries } from './vendor/lightweight-charts-5.0.8.mjs';
+import { addAverages, candleStyle, canvasOptions, indicativeHistory } from './chart-display.js?v=d937d1488c2c';
+import { createChart, AreaSeries, BarSeries, CandlestickSeries, LineSeries } from './vendor/lightweight-charts-5.0.8.mjs';
 
-const intervalSeconds = { '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 };
+const intervalSeconds = { '1m':60, '5m':300, '30m':1800, '15m': 900, '1h': 3600, '4h': 14400, '1d': 86400 };
 
 export function openDemoChart(host, symbol, interval, onMove, exnessHistory, settings) {
   const seconds = intervalSeconds[interval];
@@ -19,7 +19,8 @@ export function openDemoChart(host, symbol, interval, onMove, exnessHistory, set
   const chart = createChart(canvas, canvasOptions(settings));
   let plan = null;
   let dragging = false;
-  const candles = chart.addSeries(CandlestickSeries, {
+  const seriesTypes = {'0':BarSeries,'1':CandlestickSeries,'2':LineSeries,'3':AreaSeries,'8':CandlestickSeries};
+  const candles = chart.addSeries(seriesTypes[settings.style] || CandlestickSeries, {
     ...candleStyle(settings),
     priceFormat:exnessHistory ? {type:'price',precision:3,minMove:0.001} : {type:'price',precision:6,minMove:0.000001},
     autoscaleInfoProvider: original => {
@@ -35,6 +36,15 @@ export function openDemoChart(host, symbol, interval, onMove, exnessHistory, set
       };
     },
   });
+  let rawBars = [];
+  let lastDisplay, previousDisplay;
+  function displayBar(bar, prior) {
+    if (settings.style === '2' || settings.style === '3') return {time:bar.time,value:bar.close};
+    if (settings.style !== '8') return bar;
+    const close = (bar.open + bar.high + bar.low + bar.close) / 4;
+    const open = prior ? (prior.open + prior.close) / 2 : (bar.open + bar.close) / 2;
+    return {time:bar.time,open,close,high:Math.max(bar.high,open,close),low:Math.min(bar.low,open,close)};
+  }
   const updateAverages = addAverages(chart,settings);
   const hasAverages = settings.sma || settings.ema;
   const attribution = document.createElement('a');
@@ -82,19 +92,22 @@ export function openDemoChart(host, symbol, interval, onMove, exnessHistory, set
     latest = time === latest.time
       ? {...latest,high:Math.max(latest.high,price),low:Math.min(latest.low,price),close:price}
       : {time,open:price,high:price,low:price,close:price};
-    candles.update(latest);
-    if (hasAverages) updateAverages(candles.data());
+    if (rawBars.at(-1).time === latest.time) rawBars[rawBars.length - 1] = latest;
+    else { rawBars.push(latest); previousDisplay = lastDisplay; }
+    lastDisplay = displayBar(latest,previousDisplay);
+    candles.update(lastDisplay);
+    if (hasAverages) updateAverages(rawBars);
   }
 
   async function loadBars(older = false) {
     if (destroyed || loading) return;
     loading = true;
     historyButton.disabled = true;
-    const before = older ? candles.data()[0]?.time : null;
+    const before = older ? rawBars[0]?.time : null;
     try {
       const page = await history(before);
       if (destroyed) return;
-      const current = candles.data();
+      const current = rawBars;
       const previousFirst = current[0]?.time;
       const range = chart.timeScale().getVisibleLogicalRange();
       const combined = new Map(current.map(bar => [bar.time,bar]));
@@ -103,7 +116,13 @@ export function openDemoChart(host, symbol, interval, onMove, exnessHistory, set
       }
       const bars = [...combined.values()].sort((a,b) => a.time - b.time);
       if (!bars.length) throw Error('No candle history available.');
-      candles.setData(bars);
+      rawBars = bars;
+      lastDisplay = previousDisplay = undefined;
+      candles.setData(bars.map(bar => {
+        previousDisplay = lastDisplay;
+        lastDisplay = displayBar(bar,previousDisplay);
+        return lastDisplay;
+      }));
       if (hasAverages) updateAverages(bars);
       latest = bars.at(-1);
       for (const tick of pendingTicks) appendQuote(tick);
@@ -247,6 +266,7 @@ export function openDemoChart(host, symbol, interval, onMove, exnessHistory, set
   placeHandles();
   return {
     renderPlan,
+    snapshot: () => chart.takeScreenshot(),
     reloadHistory() { if (exnessHistory) void loadBars(); },
     update(quote) {
       if (!quote || quote.time <= lastQuoteTime) return;

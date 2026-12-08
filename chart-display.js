@@ -1,8 +1,8 @@
 import { createChart, CandlestickSeries, ColorType, LineSeries } from './vendor/lightweight-charts-5.0.8.mjs';
 import { feedRequest } from './tradingpro-feed.js?v=23478c0e4b98';
 
-export const intervals = {'1':'1m','5':'5m','15':'15m','60':'1h','240':'4h','D':'1d'};
-export const goldIntervals = ['15m','1h','4h','1d'];
+export const intervals = {'1':'1m','5':'5m','15':'15m','30':'30m','60':'1h','240':'4h','D':'1d'};
+export const goldIntervals = ['1m','5m','15m','30m','1h','4h','1d'];
 
 export function palette(settings) {
   const dark = settings.theme === 'dark';

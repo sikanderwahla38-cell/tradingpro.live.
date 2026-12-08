@@ -1,4 +1,5 @@
-import { intervals, goldIntervals, palette, candleStyle, indicativeHistory, mountReplay } from './chart-display.js?v=fb37f4a840f4';
+import { saveChartSnapshot } from './chart-snapshot.js?v=bc14b252ae32';
+import { intervals, goldIntervals, palette, candleStyle, indicativeHistory, mountReplay } from './chart-display.js?v=d937d1488c2c';
 import { openExnessGoldFeed, goldCandleHistory } from './exness-gold-feed.js?v=7cf7878a2bfc';
 import { feedRequest, feedCode } from './tradingpro-feed.js?v=23478c0e4b98';
 import { closePosition, executionPrice, exitPrice, openPosition, profit, requiredMargin, restoreAccount, settleQuote, validateExits } from './paper-account.js?v=eeeffebc50ed';
@@ -19,9 +20,12 @@ function showMarket() {
   card.hidden = true;
   closeOrderChart();
   document.documentElement.dataset.theme = prefs.theme;
-  $('chart-tools').hidden = !prefs.topToolbar;
+  $('chart-tools').hidden = !prefs.topToolbar || (!feedOnly && prefs.fullToolbar);
+  $('toolbar-style').value = prefs.style;
+  for (const button of document.querySelectorAll('[data-chart-style]')) {
+    button.setAttribute('aria-pressed',String(button.dataset.chartStyle === prefs.style));
+  }
   $('active-symbol').textContent = feedCode(prefs.symbol);
-  $('demo-summary').setAttribute('aria-label', feedCode(prefs.symbol) + ' paper account');
   syncTimeframe();
   paintWatermark();
   if (feedOnly) {
@@ -84,7 +88,7 @@ function showPanel(name) {
 }
 function togglePaper() {
   $('paper').hidden = !$('paper').hidden;
-  for (const button of [$('demo-summary'), $('trade-dock-toggle'), document.querySelector('[data-panel="paper"]')]) {
+  for (const button of [$('trade-dock-toggle'), document.querySelector('[data-panel="paper"]')]) {
     button.setAttribute('aria-expanded', String(!$('paper').hidden));
   }
 }
@@ -92,7 +96,6 @@ for (const button of panels) button.addEventListener('click', () => {
   if (button.dataset.panel === 'paper') togglePaper();
   else showPanel($('watch').hidden ? 'watch' : '');
 });
-$('demo-summary').addEventListener('click', togglePaper);
 $('trade-dock-toggle').addEventListener('click', togglePaper);
 $('close-panel').addEventListener('click', () => {
   showPanel('');
@@ -107,7 +110,7 @@ function applySettings() {
   showMarket();
   selectPaperSymbol();
 }
-const chartFields = ['theme', 'interval', 'timezone', 'style', 'drawings', 'topToolbar', 'dateRanges', 'volume', 'legend', 'upColor', 'downColor', 'watermark', 'watermarkText'];
+const chartFields = ['theme', 'interval', 'timezone', 'style', 'drawings', 'topToolbar', 'dateRanges', 'volume', 'legend', 'upColor', 'downColor', 'watermark', 'watermarkText', 'fullToolbar'];
 const orderControls = $('orderControls');
 const settingsDialog = $('settings');
 const settingsTabs = document.querySelectorAll('[data-settings-tab]');
@@ -133,6 +136,7 @@ $('open-chart-settings').addEventListener('click', () => {
   $('downColor').dataset.edited = 'false';
   orderControls.checked = load('owner-show-order-controls', true);
   defaultSize.value = String(load('owner-paper-default-lots', 0.01));
+  $('full-tools-option').hidden = usesLocalChart();
   const isGold = usesExnessChart();
   for (const option of $('interval').options) option.disabled = isGold && !goldIntervals.includes(intervals[option.value]);
   $('interval').value = Object.keys(intervals).find(key => intervals[key] === chartTimeframe.value) || prefs.interval;
@@ -160,19 +164,36 @@ $('chart-settings').addEventListener('submit', event => {
   applySettings();
 });
 
+$('chart-camera').onclick = async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    if (usesLocalChart() && !demoChart) throw Error('Wait for the chart to load.');
+    await saveChartSnapshot(host.parentElement, demoChart, feedCode(prefs.symbol), chartTimeframe.value);
+  } catch (error) {
+    if (error.name !== 'NotAllowedError' && error.name !== 'AbortError') message(error.message);
+  } finally { button.disabled = false; }
+};
+function changeChartStyle(value) {
+  if (value === prefs.style) return;
+  prefs.style = value;
+  applySettings();
+}
+for (const button of document.querySelectorAll('[data-chart-style]')) {
+  button.onclick = () => changeChartStyle(button.dataset.chartStyle);
+}
+$('toolbar-style').onchange = event => changeChartStyle(event.target.value);
+
 $('downColor').oninput = () => { $('downColor').dataset.edited = 'true'; };
 $('open-indicators').onclick = () => {
   $('study-sma').checked = prefs.sma;
   $('study-ema').checked = prefs.ema;
-  $('full-tools-option').hidden = usesLocalChart();
-  $('full-tools').checked = Boolean(prefs.fullToolbar);
   $('indicators').showModal();
 };
 $('indicators').querySelector('form').onsubmit = event => {
   if (event.submitter?.value !== 'apply') return;
   prefs.sma = $('study-sma').checked;
   prefs.ema = $('study-ema').checked;
-  prefs.fullToolbar = $('full-tools').checked;
   applySettings();
 };
 $('open-replay').onclick = () => {
@@ -386,7 +407,6 @@ function repaint() {
   const balance = account.cash + reserved;
   const hasMark = current || !account.positions.length;
   $('header-cash').textContent = money.format(balance);
-  $('header-equity').textContent = hasMark ? money.format(balance + totalPnl) : '—';
   $('header-pnl').textContent = hasMark ? signedMoney(totalPnl) : '—';
   $('header-pnl').dataset.sign = !hasMark ? '' : totalPnl < 0 ? 'down' : totalPnl > 0 ? 'up' : '';
   $('position-count').textContent = '(' + account.positions.length + ')';
@@ -813,7 +833,8 @@ function syncTimeframe() {
   const saved = usesLocalChart() ? load('owner-chart-timeframe','15m') : intervals[prefs.interval];
   chartTimeframe.replaceChildren(...available.map(value => new Option(value,value)));
   chartTimeframe.value = available.includes(saved) ? saved : '15m';
-  $('quick-intervals').replaceChildren(...available.map(value => {
+  const shortcuts = ['1m','30m','1h'].filter(value => available.includes(value));
+  $('quick-intervals').replaceChildren(...shortcuts.map(value => {
     const button = actionButton(value, () => {
       if (chartTimeframe.value === value) return;
       chartTimeframe.value = value;
@@ -845,7 +866,7 @@ async function enableOrderChart() {
   chartTarget = target;
   const request = ++chartRequest;
   try {
-    const { openDemoChart } = await import('./demo-chart.js?v=f73d4883b7ee');
+    const { openDemoChart } = await import('./demo-chart.js?v=ac2d0349d4a1');
     if (request !== chartRequest || symbol !== feedCode(prefs.symbol)) return;
     demoChart?.close();
     demoChart = null;

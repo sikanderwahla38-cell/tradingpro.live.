@@ -23,22 +23,23 @@ input[type=checkbox]{accent-color:var(--accent)}
 input[type=color]{height:30px;width:54px;padding:2px}
 h2,h3,p,dl,dd,ul{margin:0}
 h2{font-size:16px}h3{font-size:14px}ul{list-style:none;padding:0}
-.owner-header,#chart-tools,.dock-bar,.dock-tools,.trade-dialog-head,.cs-head,.cs-foot,.replay-controls{display:flex;align-items:center}
-.owner-header{gap:14px;padding:4px 12px;min-height:43px;background:var(--soft);border-bottom:1px solid var(--border)}
-.owner-brand{font-size:16px;letter-spacing:-.6px}.owner-brand span{color:var(--accent)}
-#current-market{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;padding:5px 8px}
-#current-market>span{color:var(--muted)}
-#demo-summary{display:grid;grid-template-columns:repeat(3,max-content);gap:18px;margin-left:auto;padding:2px 6px;background:transparent;border:0;text-align:right;font-variant-numeric:tabular-nums}
-#demo-summary span{font-size:12px;line-height:1.15;color:var(--muted)}
-#demo-summary strong{display:block;font-size:13px;margin-top:1px;color:var(--ink)}
-[data-sign=up],#demo-summary [data-sign=up]{color:var(--up)}
-[data-sign=down],#demo-summary [data-sign=down]{color:var(--down)}
-#chart-tools{flex:none;gap:4px;min-height:35px;padding:2px 10px;border-bottom:1px solid var(--border);background:var(--panel)}
-#chart-tools button,#chart-tools select{font-size:14px;font-weight:550;background:transparent;border-color:transparent;padding:4px 8px}
-#chart-tools button:hover,#chart-tools select:hover{background:var(--hover)}
-#chart-tools button>span{font-size:13px;color:var(--muted);margin-right:2px}
-#plan-timeframe-label{padding-right:6px;border-right:1px solid var(--border)}
-#chart-tools #add-symbol{font-size:20px;line-height:1.1}
+#chart-tools,.dock-bar,.dock-tools,.trade-dialog-head,.cs-head,.cs-foot,.replay-controls{display:flex;align-items:center}
+[data-sign=up]{color:var(--up)}[data-sign=down]{color:var(--down)}
+#chart-tools{flex:none;gap:2px;min-height:36px;padding:2px 6px;border-bottom:1px solid var(--border);background:var(--panel);white-space:nowrap}
+#chart-tools button,#chart-tools select{font-size:13px;color:var(--ink);background:transparent;border:0}
+#chart-tools button{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:29px;padding:3px 6px}
+#chart-tools svg{flex:none;width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#chart-tools button:hover,#chart-tools select:hover,.style-menu:hover{background:var(--hover)}
+#chart-tools button[aria-pressed=true]{background:var(--soft);color:var(--accent)}
+#chart-tools #current-market{font-weight:650}
+#quick-intervals,#chart-types{display:flex;align-items:center;gap:1px}
+#quick-intervals,#chart-types,#chart-tools #open-indicators{border-left:1px solid var(--border);padding-left:5px}
+#plan-timeframe-label select{padding:3px}
+#chart-tools #chart-camera{margin-left:auto}
+.style-menu{width:20px;height:29px;position:relative;display:grid;place-items:center;border-radius:4px}
+#chart-tools .style-menu svg{width:13px}
+.style-menu select{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.style-menu:focus-within{outline:2px solid var(--accent)}
 .workspace{display:flex;position:relative;flex:1;min-height:0;width:100%}
 .chart-column{display:flex;flex-direction:column;flex:1 1 0%;min-height:0;min-width:0}
 #quick-orders{display:flex;gap:8px;padding:5px 12px 3px;align-items:center;background:var(--bg)}
@@ -132,8 +133,7 @@ dialog::backdrop{background:#10152270}
 .plan-handle:hover:not(:disabled){background:var(--handle-color)}.plan-entry{right:calc(14% + 92px);cursor:pointer;z-index:2}.plan-stop{right:calc(14% + 159px)}
 .plan-area{position:absolute;left:48%;right:calc(14% + 78px);pointer-events:none}.plan-profit{background:#16a77c2e}.plan-risk{background:#e548612e}
 @media(max-width:700px){
-  .owner-header{padding:4px 6px;gap:4px}.owner-brand{font-size:14px}
-  #demo-summary{gap:8px}#demo-summary strong{font-size:12px}
+  
   #panel{position:absolute;right:39px;top:0;bottom:0;z-index:6;width:min(340px,calc(100% - 39px));box-shadow:var(--shadow)}
   .rail{width:39px}.rail button{width:32px}
   #chart-tools{padding-left:5px}#quick-orders{padding-left:8px}
@@ -144,14 +144,32 @@ dialog::backdrop{background:#10152270}
   #paper .account-metrics dd{margin:0}
 }
 @media(max-width:480px){
-  .owner-brand{display:none}#current-market{padding:4px;font-size:13px}#demo-summary{gap:9px;padding-right:2px}
+  
   #chart-tools button,#chart-tools select{padding-inline:5px}.watermark{inset-inline:8%}
 }
-@media(max-height:500px){.owner-header{min-height:32px}#chart-tools{min-height:29px}#quick-orders{padding-block:2px}.trade-dialog-body{gap:3px}#paper{max-height:40dvh}}
-#open-replay svg{width:15px;height:14px;fill:none;stroke:currentColor;stroke-width:1.4;vertical-align:-2px}
-#quick-intervals{display:flex;gap:1px;padding-right:7px;border-right:1px solid var(--border)}
-#chart-tools #quick-intervals button{padding-inline:7px}
-#quick-intervals button[aria-pressed=true]{background:var(--selected);color:var(--accent)}
-@media(min-width:701px){#plan-timeframe-label{display:none}}
-@media(max-width:700px){#quick-intervals{display:none}}
+@media(max-height:500px){#chart-tools{min-height:29px}#quick-orders{padding-block:2px}.trade-dialog-body{gap:3px}#paper{max-height:40dvh}}
+#quick-orders{flex:none;padding:0;gap:4px}
+#quick-orders button{min-width:54px;min-height:28px}
+.dock-tools #open-replay{margin-left:auto}
 .chart-history-button{left:54px}
+@media(max-width:700px){
+  #chart-tools{gap:1px;padding-inline:3px}
+  #chart-tools button{padding-inline:4px}
+  #quick-intervals{display:none}
+  .dock-bar{flex-wrap:wrap}
+  #message:empty{display:none}
+}
+@media(max-width:400px){
+  #chart-tools #chart-types button[data-chart-style="0"],#chart-tools #chart-types button[data-chart-style="3"]{display:none}
+}
+@media(max-width:350px){
+  #open-indicators span{display:none}
+  #chart-tools #current-market{max-width:83px;min-width:0}
+  #active-symbol{overflow:hidden;text-overflow:ellipsis}
+}
+@media print {
+  @page{size:landscape;margin:5mm}
+  html,body{height:100%;overflow:visible}
+  #chart-tools,.rail,#panel,#trade-dock,dialog,#quick-orders{display:none!important}
+  .workspace,.chart-column,.plot{height:100%;width:100%}
+}
