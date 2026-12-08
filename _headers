@@ -1,0 +1,20 @@
+/owner-terminal.css
+  Cache-Control: public, no-cache, must-revalidate
+
+/owner-terminal.js
+  Cache-Control: public, no-cache, must-revalidate
+
+/chart-display.js
+  Cache-Control: public, no-cache, must-revalidate
+
+/demo-chart.js
+  Cache-Control: public, no-cache, must-revalidate
+
+/tradingpro-feed.js
+  Cache-Control: public, no-cache, must-revalidate
+
+/exness-gold-feed.js
+  Cache-Control: public, no-cache, must-revalidate
+
+/paper-account.js
+  Cache-Control: public, no-cache, must-revalidate

@@ -1,7 +1,7 @@
-import { intervals, goldIntervals, palette, candleStyle, indicativeHistory, mountReplay } from './chart-display.js';
-import { openExnessGoldFeed, goldCandleHistory } from './exness-gold-feed.js';
-import { feedRequest, feedCode } from './tradingpro-feed.js';
-import { closePosition, executionPrice, exitPrice, openPosition, profit, requiredMargin, restoreAccount, settleQuote, validateExits } from './paper-account.js';
+import { intervals, goldIntervals, palette, candleStyle, indicativeHistory, mountReplay } from './chart-display.js?v=fb37f4a840f4';
+import { openExnessGoldFeed, goldCandleHistory } from './exness-gold-feed.js?v=7cf7878a2bfc';
+import { feedRequest, feedCode } from './tradingpro-feed.js?v=23478c0e4b98';
+import { closePosition, executionPrice, exitPrice, openPosition, profit, requiredMargin, restoreAccount, settleQuote, validateExits } from './paper-account.js?v=eeeffebc50ed';
 const host = document.querySelector('#chart');
 let demoChart = null;
 let showTradePlan = true;
@@ -45,7 +45,7 @@ function showMarket() {
   script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
   script.async = true;
   script.textContent = JSON.stringify({
-    autosize: true, symbol: prefs.symbol, interval: prefs.interval, timezone: prefs.timezone,
+    autosize: true, width: '100%', height: '100%', symbol: prefs.symbol, interval: prefs.interval, timezone: prefs.timezone,
     theme: prefs.theme, style: prefs.style, locale: 'en', allow_symbol_change: false,
     backgroundColor:palette(prefs).background, gridColor:palette(prefs).grid,
     studies:[...(prefs.sma ? ['STD;SMA'] : []), ...(prefs.ema ? ['STD;EMA'] : [])],
@@ -845,7 +845,7 @@ async function enableOrderChart() {
   chartTarget = target;
   const request = ++chartRequest;
   try {
-    const { openDemoChart } = await import('./demo-chart.js');
+    const { openDemoChart } = await import('./demo-chart.js?v=f73d4883b7ee');
     if (request !== chartRequest || symbol !== feedCode(prefs.symbol)) return;
     demoChart?.close();
     demoChart = null;
