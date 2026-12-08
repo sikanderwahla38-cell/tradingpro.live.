@@ -66,6 +66,7 @@ const marketNames = {
 };
 let watchlist = load('tv-owner-watch', Object.keys(marketNames));
 const panels = [...document.querySelectorAll('[data-panel]')];
+const tradButton = document.querySelector('[data-panel="paper"]');
 
 function showPanel(name) {
   $('watch').hidden = name !== 'watch';
@@ -73,17 +74,19 @@ function showPanel(name) {
   document.querySelector('[data-panel="watch"]').setAttribute('aria-expanded', String(name === 'watch'));
 }
 function togglePaper() {
-  $('paper').hidden = !$('paper').hidden;
-  if ($('paper').hidden) showPanel('');
-  for (const button of [$('demo-summary'), $('trade-dock-toggle'), document.querySelector('[data-panel="paper"]')]) {
-    button.setAttribute('aria-expanded', String(!$('paper').hidden));
+  const dock = $('trade-dock');
+  dock.hidden = !dock.hidden;
+  tradButton.setAttribute('aria-expanded', String(!dock.hidden));
+  $('trade-dock-toggle').setAttribute('aria-expanded', String(!dock.hidden));
+  if (dock.hidden) {
+    showPanel('');
+    tradButton.focus();
   }
 }
 for (const button of panels) button.addEventListener('click', () => {
   if (button.dataset.panel === 'paper') togglePaper();
   else showPanel($('watch').hidden ? 'watch' : '');
 });
-$('demo-summary').addEventListener('click', togglePaper);
 $('trade-dock-toggle').addEventListener('click', togglePaper);
 $('close-panel').addEventListener('click', () => {
   showPanel('');
@@ -699,7 +702,7 @@ function closeOrderChart() {
 $('trade-plan-hide').addEventListener('click', () => {
   showTradePlan = false;
   repaint();
-  $('trade-dock-toggle').focus();
+  tradButton.focus();
 });
 $('trade-plan-edit').addEventListener('click', () => {
   if (selectedPosition) openExitEditor(selectedPosition);

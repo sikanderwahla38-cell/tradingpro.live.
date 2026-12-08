@@ -3,7 +3,7 @@
 <title>TradingPRO | Owner Chart</title>
 <style>
 :root{color-scheme:dark;font:14px system-ui,sans-serif;background:#131722;color:#dde4ef}body{margin:0;display:flex;flex-direction:column;height:100dvh}.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px}h1{font-size:15px;margin:0 10px 0 0}button{background:#202734;color:inherit;border:1px solid #364456;border-radius:4px;padding:5px 9px;cursor:pointer}button[aria-pressed=true]{border-color:#54a69c;color:#acf3e8}#chart{flex:1;min-height:0}.tradingview-widget-container{height:100%;display:flex;flex-direction:column}.tradingview-widget-container__widget{flex:1;min-height:0}.tradingview-widget-copyright{text-align:center;padding:4px;font-size:12px}.tradingview-widget-copyright a{color:#bdceec}
-</style><script type="module" src="./owner-terminal.js?v=owner-header-controls"></script><link rel="stylesheet" href="./owner-terminal.css?v=owner-header-controls"></head>
+</style><script type="module" src="./owner-terminal.js?v=trad-dock"></script><link rel="stylesheet" href="./owner-terminal.css?v=trad-dock"></head>
 <body>
 
 <header class="owner-header">
@@ -14,13 +14,13 @@
     <button type="button" class="trade-buy" data-order="buy" aria-haspopup="dialog" disabled>Buy <strong id="header-buy-price">—</strong></button>
   </div>
   <div class="owner-account">
-    <button type="button" data-panel="paper" aria-label="Paper Trading" title="Paper Trading" aria-expanded="false" aria-controls="paper"><span>TRAD</span></button>
+    <button type="button" data-panel="paper" aria-label="Paper Trading" title="Paper Trading" aria-expanded="false" aria-controls="trade-dock"><span>TRAD</span></button>
     <button type="button" id="open-chart-settings" aria-label="Settings" title="Chart and trade settings" aria-haspopup="dialog" aria-controls="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v8m-4-4h8M5 5h14v14H5z"/></svg></button>
-    <button type="button" id="demo-summary" class="demo-summary" aria-controls="paper">
+    <div id="demo-summary" class="demo-summary">
       <span class="summary-metric"><span>Balance</span><strong id="header-balance">—</strong></span>
       <span class="summary-metric"><span>Equity</span><strong id="header-equity">—</strong></span>
       <span class="summary-metric"><span>P&amp;L</span><strong id="header-pnl">—</strong></span>
-    </button>
+    </div>
   </div>
 </header>
 <div class="workspace">
@@ -124,15 +124,15 @@
   </div>
 </form>
 </dialog>
+<p id="message" role="status"></p>
 </div>
-<footer id="trade-dock">
+<footer id="trade-dock" hidden>
   <div class="dock-bar">
-    <button type="button" id="trade-dock-toggle" aria-expanded="false" aria-controls="paper">Paper trading <span id="position-count">(0)</span></button>
+    <button type="button" id="trade-dock-toggle" aria-expanded="false" aria-controls="trade-dock">Paper trading <span id="position-count">(0)</span></button>
     <button type="button" id="exness-feed-open" aria-haspopup="dialog">Exness feed</button>
       <label id="plan-timeframe-label" hidden>Timeframe <select id="order-chart-timeframe" aria-label="Chart timeframe"><option value="15m">15 minutes</option><option value="1h">1 hour</option><option value="4h">4 hours</option><option value="1d">1 day</option></select></label>
-    <p id="message" role="status"></p>
   </div>
-  <section id="paper" aria-label="Paper trading" hidden>
+  <section id="paper" aria-label="Paper trading">
     <div class="dock-tools">
       <div class="pt-tabs" role="group" aria-label="Paper trading views">
         <button type="button" data-paper-tab="positions">Open Positions</button>

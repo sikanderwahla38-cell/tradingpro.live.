@@ -1,4 +1,4 @@
-body{height:100dvh;margin:0}.workspace{display:flex;min-height:0;flex:1}.workspace #chart{flex:1;min-width:0}
+body{height:100dvh;margin:0}.workspace{position:relative;display:flex;min-height:0;flex:1}.workspace #chart{flex:1;min-width:0}
 #panel{width:min(290px,65vw);overflow:auto;border-left:1px solid #35415a;background:#192232;padding:12px}#panel[hidden],[hidden]{display:none!important}
 h2{font-size:16px;margin:0 0 12px}label,select,input{display:block;margin:5px 0}input,select{max-width:100%;padding:5px;background:#212a3c;color:#e7eef7;border:1px solid #4e5d73;border-radius:4px}input[type=checkbox]{display:inline}
 #watch-items,#fills{padding:0;list-style:none}#watch-items li{display:flex;gap:6px;margin:5px 0}#watch-items li button:first-child{flex:1;text-align:left}dl{display:grid;grid-template-columns:1fr auto;gap:5px}dd{margin:0}.order-actions{display:flex;gap:8px}#buy{border-color:#52b298}#sell{border-color:#cb647d}button:disabled{opacity:.5;cursor:default}
@@ -86,7 +86,7 @@ h2{font-size:16px;margin:0 0 12px}label,select,input{display:block;margin:5px 0}
 .demo-chart-lines{z-index:2}
 .demo-chart-status{z-index:3}
 
-.demo-summary{border-color:#427365;background:#182d31}
+.demo-summary{border:1px solid #427365;border-radius:4px;background:#182d31;padding:5px 9px}
 [data-panel="paper"] span{color:#82e6c5}
 @media(max-width:480px){
   .owner-header{gap:8px;padding-inline:7px}
@@ -113,7 +113,8 @@ h2{font-size:16px;margin:0 0 12px}label,select,input{display:block;margin:5px 0}
 #ticket-error:empty,#exit-error:empty{display:none}
 #trade-dock{flex:none;background:#111927;border-top:1px solid #35415a}
 .dock-bar{padding:5px 12px;display:flex;align-items:center;gap:12px}
-.dock-bar #message{margin:0;overflow-wrap:anywhere;font-size:13px}
+#message{position:absolute;left:12px;bottom:30px;z-index:5;max-width:calc(100% - 24px);margin:0;overflow-wrap:anywhere;font-size:13px;pointer-events:none}
+#message:not(:empty){padding:5px 9px;border-radius:4px;background:#18273a;color:#eef4fa}
 #trade-dock-toggle[aria-expanded=true]{border-color:#54a69c;color:#acf3e8}
 #paper{padding:4px 12px 12px;max-height:35dvh;overflow:auto}
 .dock-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
