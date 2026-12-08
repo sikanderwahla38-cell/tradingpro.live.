@@ -1,33 +1,16 @@
 import { intervals, indicativeHistory, mountReplay } from './chart-display.js?v=watchlist-replay';
-import { openExnessFeed, exnessCandleHistory, exnessInstruments } from './exness-gold-feed.js?v=exness-symbols';
+import { openExnessGoldFeed, goldCandleHistory } from './exness-gold-feed.js?v=live-bid-candles';
 import { feedRequest, feedCode } from './tradingpro-feed.js?v=e336f7e';
 import { closePosition, executionPrice, exitPrice, openPosition, profit, requiredMargin, restoreAccount, settleQuote, validateExits } from './paper-account.js?v=e336f7e';
 const host = document.querySelector('#chart');
 let demoChart = null;
 let showTradePlan = true;
 
-function marketCode(symbol) {
-  return symbol.startsWith('EXNESS:') ? symbol.slice('EXNESS:'.length) : feedCode(symbol);
-}
-function exnessCandlesSelected() {
-  return exnessRequested() && load('owner-gold-chart-source', 'tradingview') === 'exness';
-}
-function usesExnessQuote(symbol) {
-  return exnessRequested() && (
-    exnessSymbols.has(symbol) || (!exnessSymbols.size && symbol === goldSymbol) ||
-    (!exnessSymbols.size && prefs.symbol === 'EXNESS:' + symbol)
-  );
-}
 function usesExnessChart() {
-  return exnessCandlesSelected() && usesExnessQuote(marketCode(prefs.symbol));
+  return feedCode(prefs.symbol) === 'XAUUSD' && exnessRequested() && load('owner-gold-chart-source', 'tradingview') === 'exness';
 }
 function usesLocalChart() {
-  return tradingViewSymbol().startsWith('BIQUOTE:') || usesExnessChart();
-}
-function tradingViewSymbol() {
-  if (!prefs.symbol.startsWith('EXNESS:')) return prefs.symbol;
-  const code = marketCode(prefs.symbol);
-  return Object.keys(marketNames).find(symbol => marketCode(symbol) === code) || 'BIQUOTE:' + code;
+  return prefs.symbol.startsWith('BIQUOTE:') || usesExnessChart();
 }
 
 function showMarket() {
@@ -62,9 +45,9 @@ function showMarket() {
   script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
   script.async = true;
   script.textContent = JSON.stringify({
-    autosize: true, symbol: tradingViewSymbol(), interval: prefs.interval, timezone: prefs.timezone,
+    autosize: true, symbol: prefs.symbol, interval: prefs.interval, timezone: prefs.timezone,
     theme: prefs.theme, style: prefs.style, locale: 'en', allow_symbol_change: true,
-    watchlist: watchlist.filter(symbol => !/^(BIQUOTE|EXNESS):/.test(symbol)),
+    watchlist: watchlist.filter(symbol => !symbol.startsWith('BIQUOTE:')),
     studies: [...(prefs.sma ? ['STD;SMA'] : []), ...(prefs.ema ? ['STD;EMA'] : [])],
     studies_overrides: {'moving average.length': 20, 'moving average exponential.length': 50},
     hide_side_toolbar: !prefs.drawings, withdateranges: prefs.dateRanges,
@@ -90,7 +73,6 @@ const marketNames = {
 };
 let watchlist = load('tv-owner-watch', Object.keys(marketNames));
 const feedSymbols = new Map();
-let exnessSymbols = new Set();
 const panels = [...document.querySelectorAll('[data-panel]')];
 const tradButton = document.querySelector('[data-panel="paper"]');
 
@@ -219,7 +201,7 @@ $('watch-form').addEventListener('submit', event => {
   const field = $('ticker');
   const input = field.value.trim().toUpperCase();
   const value = resolveSymbol(input);
-  if (!/^[A-Z0-9._-]+:[A-Z0-9._!/-]+$/i.test(value) || !canSelectSymbol(value)) {
+  if (!/^[A-Z0-9._-]+:[A-Z0-9._!/-]+$/.test(value)) {
     field.setCustomValidity('Enter a symbol, for example XAUUSD.');
     field.reportValidity();
     return;
@@ -232,51 +214,28 @@ renderWatchlist();
 
 function resolveSymbol(value) {
   const input = value.trim().toUpperCase();
-  const name = input.split(':').at(-1);
-  if (exnessCandlesSelected()) {
-    const instrument = [...exnessSymbols].find(symbol => symbol.toUpperCase() === name);
-    if (instrument) return 'EXNESS:' + instrument;
-  }
   if (input.includes(':')) return input;
   return [...watchlist, ...Object.keys(marketNames)].find(symbol => feedCode(symbol) === input)
     || 'BIQUOTE:' + input;
 }
 
-function canSelectSymbol(symbol) {
-  return !exnessCandlesSelected() || !exnessSymbols.size || exnessSymbols.has(marketCode(symbol));
-}
 function selectSearchSymbol(symbol) {
-  const sameMarket = item => marketCode(item) === marketCode(symbol);
-  if (symbol.startsWith('EXNESS:') && !watchlist.includes(symbol) && watchlist.some(sameMarket)) {
-    watchlist = [...new Set(watchlist.map(item => sameMarket(item) ? symbol : item))];
-  }
   if (!watchlist.includes(symbol)) watchlist.push(symbol);
   prefs.symbol = symbol;
   applySettings();
   renderWatchlist();
   $('symbol-search').close();
-  message(marketCode(symbol) + ' · saved in watchlist');
+  message(feedCode(symbol) + ' · saved in watchlist');
 }
 
 function renderSymbolResults() {
   const query = $('symbol-query').value.trim().toUpperCase();
-  const choices = new Map();
-  if (exnessCandlesSelected()) {
-    for (const code of exnessSymbols) choices.set('EXNESS:' + code, feedSymbols.get(code) || 'Exness');
-  } else {
-    for (const [code, name] of Object.entries(marketNames)) choices.set(code, name);
-    for (const symbol of watchlist) {
-      if (!symbol.startsWith('EXNESS:')) choices.set(symbol, marketNames[symbol] || '');
-    }
-    const listedCodes = new Set([...choices.keys()].map(marketCode));
-    for (const [code, description] of feedSymbols) {
-      if (!listedCodes.has(code)) choices.set('BIQUOTE:' + code, description);
-    }
+  const choices = new Map([...Object.entries(marketNames), ...watchlist.map(symbol => [symbol, marketNames[symbol] || ''])]);
+  const listedCodes = new Set([...choices.keys()].map(feedCode));
+  for (const [code, description] of feedSymbols) {
+    if (!listedCodes.has(code)) choices.set('BIQUOTE:' + code, description);
   }
-  const rows = [...choices].filter(([code, name]) => (code + ' ' + name).toUpperCase().includes(query));
-  $('symbol-search-status').textContent = exnessCandlesSelected() && !exnessSymbols.size
-    ? (exnessCatalogError || 'Loading Exness symbols…')
-    : rows.length ? '' : 'No matching symbols.';
+  const rows = [...choices].filter(([code, name]) => (code + ' ' + name).toUpperCase().includes(query)).slice(0, 12);
   $('symbol-results').replaceChildren(...rows.map(([symbol, name]) => {
     const row = document.createElement('li');
     const button = document.createElement('button');
@@ -295,7 +254,6 @@ $('open-symbol-search').addEventListener('click', () => {
   const field = $('symbol-query');
   field.value = '';
   field.setCustomValidity('');
-  if (exnessCandlesSelected() && activeExnessToken && !exnessSymbols.size && !catalogRequest) void loadExnessSymbols(activeExnessToken);
   renderSymbolResults();
   $('symbol-search').showModal();
   field.focus();
@@ -308,10 +266,8 @@ $('symbol-search-form').addEventListener('submit', event => {
   event.preventDefault();
   const field = $('symbol-query');
   const symbol = resolveSymbol(field.value);
-  if (!/^[A-Z0-9._-]+:[A-Z0-9._!/-]+$/i.test(symbol) || !canSelectSymbol(symbol)) {
-    field.setCustomValidity(exnessCandlesSelected() && exnessSymbols.size
-      ? 'Enter a symbol available on this Exness account.'
-      : 'Enter a symbol such as EURUSD or FX:EURUSD.');
+  if (!/^[A-Z0-9._-]+:[A-Z0-9._!/-]+$/.test(symbol)) {
+    field.setCustomValidity('Enter a symbol such as EURUSD or FX:EURUSD.');
     field.reportValidity();
     return;
   }
@@ -330,30 +286,17 @@ $('indicators').querySelector('form').addEventListener('submit', event => {
 });
 $('open-replay').addEventListener('click', () => {
   const dialog = $('replay');
-  const symbol = marketCode(prefs.symbol);
+  const symbol = feedCode(prefs.symbol);
   const interval = usesLocalChart() ? $('order-chart-timeframe').value : (intervals[prefs.interval] || '15m');
   const exness = usesExnessChart();
   dialog.showModal();
   mountReplay(dialog, prefs, symbol, interval, signal => exness
-    ? exnessCandleHistory(activeExnessToken || savedExnessToken(), symbol, interval, null, signal)
+    ? goldCandleHistory(activeExnessToken || savedExnessToken(), interval, null, signal)
     : indicativeHistory(symbol, interval, signal), exness ? 'Exness Bid' : 'TradingPRO indicative history');
 });
 
-const goldFeedSetting = 'owner-use-exness-gold-feed';
-const goldFeedTokenKey = 'owner-exness-feed-token';
-const goldSymbol = 'XAUUSD';
-const exnessRequested = () => load(goldFeedSetting, false) === true;
-let exnessFeed;
-let exnessCatalogError = '';
-let catalogRequest;
-let activeExnessToken;
-let closeFeedOnQuote = false;
-const lastExnessTimes = new Map();
-const quoteBySymbol = new Map();
-
-let paperSymbol = marketCode(prefs.symbol);
-let paperSource = usesExnessQuote(paperSymbol) ? 'exness' : 'indicative';
-let demoKey = paperKey(paperSymbol, paperSource);
+let paperSymbol = feedCode(prefs.symbol);
+let demoKey = paperKey(paperSymbol);
 let quote = null;
 let selectedPosition = null;
 let chartRequest = 0;
@@ -364,6 +307,14 @@ let orderMode = 'market';
 let submittingOrder = false;
 let polling = false;
 let pollAgain = false;
+const goldFeedSetting = 'owner-use-exness-gold-feed';
+const goldFeedTokenKey = 'owner-exness-feed-token';
+const goldSymbol = 'XAUUSD';
+const exnessRequested = () => load(goldFeedSetting, false) === true;
+let stopExness;
+let activeExnessToken;
+let closeFeedOnQuote = false;
+let lastExnessTime = -Infinity;
 
 const orderSize = $('size');
 const defaultSize = $('default-size');
@@ -373,23 +324,8 @@ const priceText = value => value == null ? '—' : priceFormat.format(value);
 const signedMoney = value => (value >= 0 ? '+' : '') + money.format(value);
 const message = text => { $('message').textContent = text; };
 
-function paperKey(symbol, source = 'indicative') {
-  if (source === 'exness' && symbol !== 'XAUUSD') return 'owner-exness-paper-v1:' + symbol;
+function paperKey(symbol) {
   return symbol === 'BTCUSD' ? 'owner-btc-paper-v1' : 'owner-paper-v1:' + symbol;
-}
-function storedPaperAccounts() {
-  const accounts = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key === paperKey('BTCUSD')) accounts.push({key, symbol:'BTCUSD', source:'indicative'});
-    else if (key?.startsWith('owner-exness-paper-v1:')) {
-      accounts.push({key, symbol:key.slice('owner-exness-paper-v1:'.length), source:'exness'});
-    } else if (key?.startsWith('owner-paper-v1:')) {
-      const symbol = key.slice('owner-paper-v1:'.length);
-      accounts.push({key, symbol, source:symbol === goldSymbol && exnessRequested() ? 'exness' : 'indicative'});
-    }
-  }
-  return accounts;
 }
 function contractSize(symbol) {
   if (symbol === 'XAUUSD') return 100;
@@ -416,16 +352,12 @@ function actionButton(label, action) {
   return button;
 }
 function selectPaperSymbol() {
-  const next = marketCode(prefs.symbol);
-  const source = usesExnessQuote(next) ? 'exness' : 'indicative';
-  if (next === paperSymbol && source === paperSource) return;
+  const next = feedCode(prefs.symbol);
+  if (next === paperSymbol) return;
   paperSymbol = next;
-  paperSource = source;
-  demoKey = paperKey(next, source);
+  demoKey = paperKey(next);
   selectedPosition = null;
-  const last = source === 'exness' ? quoteBySymbol.get(next) : null;
-  quote = fresh(last) ? last : null;
-  syncExnessSubscriptions();
+  quote = null;
   message('');
   repaint();
   void pollQuotes();
@@ -433,9 +365,7 @@ function selectPaperSymbol() {
 function repaintWatchlistQuote() {
   for (const row of $('watch-items').children) {
     const last = row.querySelector('[data-quote="last"]');
-    const symbol = marketCode(row.dataset.market);
-    const lastQuote = symbol === paperSymbol ? quote : quoteBySymbol.get(symbol);
-    if (last) last.textContent = fresh(lastQuote) ? priceText(lastQuote.price) : '—';
+    if (last && feedCode(row.dataset.market) === paperSymbol) last.textContent = fresh() ? priceText(quote.price) : '—';
   }
 }
 document.addEventListener('owner-watchlist-rendered', repaintWatchlistQuote);
@@ -467,7 +397,7 @@ function repaint() {
   $('header-trade-symbol').textContent = paperSymbol;
   $('equity').textContent = equity;
   $('pnl').textContent = money.format(account.realized);
-  const exnessGold = paperSource === 'exness';
+  const exnessGold = paperSymbol === goldSymbol && exnessRequested();
   $('quote').textContent = exnessGold
     ? current ? 'Exness Bid/Ask · demo fills' : 'Waiting for a fresh Exness quote…'
     : current ? 'Indicative feed · demo fills' : 'Waiting for a fresh quote…';
@@ -555,40 +485,34 @@ async function getQuote(symbol) {
   return { time, price, bid, ask };
 }
 
-function monitoredSymbols(source) {
-  const symbols = new Set(paperSource === source ? [paperSymbol] : []);
-  for (const {key, symbol, source: accountSource} of storedPaperAccounts()) {
-    if (accountSource !== source) continue;
+function monitoredSymbols() {
+  const symbols = new Set([paperSymbol]);
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key !== paperKey('BTCUSD') && !key?.startsWith('owner-paper-v1:')) continue;
     const account = getAccount(key);
-    if (account.positions.some(item => item.take || item.stop) || account.pending.length) symbols.add(symbol);
+    if (account.positions.some(item => item.take || item.stop) || account.pending.length) {
+      symbols.add(key === paperKey('BTCUSD') ? 'BTCUSD' : key.slice('owner-paper-v1:'.length));
+    }
   }
   return symbols;
 }
 
-function exnessSubscriptions() {
-  const symbols = [...monitoredSymbols('exness')].filter(symbol => !exnessSymbols.size || exnessSymbols.has(symbol));
-  return symbols.length ? symbols.slice(0, 100) : [exnessSymbols.has(goldSymbol) || !exnessSymbols.size ? goldSymbol : exnessSymbols.values().next().value];
-}
-function syncExnessSubscriptions() {
-  exnessFeed?.setSymbols(exnessSubscriptions());
-}
-
 async function applyMarketQuote(symbol, next, source) {
-  const key = paperKey(symbol, source);
+  const key = paperKey(symbol);
   await withPaperAccount(key, () => {
-    if (symbol === goldSymbol && source !== (exnessRequested() ? 'exness' : 'indicative')) return;
-    if (source === 'exness') {
-      if (!exnessRequested() || !fresh(next) || next.time <= (lastExnessTimes.get(symbol) ?? -Infinity)) return;
-      lastExnessTimes.set(symbol, next.time);
-      quoteBySymbol.set(symbol, next);
+    const expected = symbol === goldSymbol && exnessRequested() ? 'exness' : 'indicative';
+    if (source !== expected) return;
+    if (source === 'exness' && next) {
+      if (next.time <= lastExnessTime || !fresh(next)) return;
+      lastExnessTime = next.time;
     }
-    const displayed = symbol === paperSymbol && source === paperSource;
-    if (displayed) quote = next;
+    if (symbol === paperSymbol) quote = next;
     if (!fresh(next)) return;
     const account = getAccount(key);
     const settled = settleQuote(account, next, Date.now());
     if (settled.closed.length || settled.opened.length || settled.rejected.length) savePaper(account, key);
-    if (!displayed) return;
+    if (symbol !== paperSymbol) return;
     if (settled.opened.length) revealTradePlan(settled.opened.at(-1).id);
     if (settled.closed.length) message('Demo trade closed · ' + settled.closed.join(', '));
     else if (settled.opened.length) message('Pending demo order filled.');
@@ -600,8 +524,8 @@ async function pollQuotes() {
   if (polling) { pollAgain = true; return; }
   polling = true;
   try {
-    syncExnessSubscriptions();
-    await Promise.allSettled([...monitoredSymbols('indicative')].map(async symbol => {
+    await Promise.allSettled([...monitoredSymbols()].map(async symbol => {
+      if (symbol === goldSymbol && exnessRequested()) return;
       const next = await getQuote(symbol).catch(() => null);
       await applyMarketQuote(symbol, next, 'indicative');
     }));
@@ -616,27 +540,22 @@ async function setGoldFeed(enabled) {
   const key = paperKey(goldSymbol);
   await withPaperAccount(key, () => {
     if (exnessRequested() === enabled) return;
-    const keys = enabled ? [key] : [key, ...storedPaperAccounts().filter(item => item.source === 'exness').map(item => item.key)];
-    if (keys.some(accountKey => {
-      const account = getAccount(accountKey);
-      return account.positions.length || account.pending.length;
-    })) throw Error('Close or cancel open demo orders before switching their feed.');
+    const account = getAccount(key);
+    if (account.positions.length || account.pending.length) throw Error('Close or cancel open gold demo orders before switching feeds.');
     localStorage.setItem(goldFeedSetting, JSON.stringify(enabled));
+    if (paperSymbol === goldSymbol) quote = null;
   });
 }
 function resetExnessConnection() {
-  exnessFeed?.close();
-  exnessFeed = undefined;
-  catalogRequest?.abort();
-  catalogRequest = undefined;
+  stopExness?.();
+  stopExness = undefined;
   activeExnessToken = undefined;
-  lastExnessTimes.clear();
-  quoteBySymbol.clear();
-  if (paperSource === 'exness') quote = null;
+  lastExnessTime = -Infinity;
+  if (paperSymbol === goldSymbol) quote = null;
 }
 function setExnessState(status) {
   $('exness-feed-state').textContent = status;
-  if (!status.startsWith('Exness connected') && paperSource === 'exness') {
+  if (!status.startsWith('Exness connected') && paperSymbol === goldSymbol && exnessRequested()) {
     quote = null;
     repaint();
   }
@@ -648,44 +567,24 @@ function savedExnessToken() {
 function forgetExnessToken() {
   try { localStorage.removeItem(goldFeedTokenKey); } catch {}
 }
-async function loadExnessSymbols(token) {
-  const request = new AbortController();
-  catalogRequest = request;
-  exnessCatalogError = '';
-  try {
-    const instruments = await exnessInstruments(token, request.signal);
-    if (request.signal.aborted) return;
-    const wasExness = usesExnessChart();
-    exnessSymbols = new Set(instruments);
-    if (wasExness !== usesExnessChart()) showMarket();
-    selectPaperSymbol();
-    syncExnessSubscriptions();
-  } catch (error) {
-    if (!request.signal.aborted) exnessCatalogError = error.message;
-  } finally {
-    if (catalogRequest === request) {
-      catalogRequest = undefined;
-      if ($('symbol-search').open) renderSymbolResults();
-    }
-  }
-}
 function startExnessConnection(token) {
   let connectedBefore = false;
   resetExnessConnection();
   activeExnessToken = token;
-  exnessFeed = openExnessFeed(token, exnessSubscriptions(), (symbol, next) => {
-    void applyMarketQuote(symbol, next, 'exness').then(repaint);
+  let rememberToken = true;
+  stopExness = openExnessGoldFeed(token, next => {
+    if (rememberToken && savedExnessToken() !== token) {
+      rememberToken = false;
+      try { localStorage.setItem(goldFeedTokenKey, JSON.stringify(token)); }
+      catch { setExnessState('Exness connected. This browser could not save the feed token.'); }
+    }
+    void applyMarketQuote(goldSymbol, next, 'exness').then(repaint);
   }, status => {
     setExnessState(status);
     if (status === 'Exness connected') {
-      if (savedExnessToken() !== token) {
-        try { localStorage.setItem(goldFeedTokenKey, JSON.stringify(token)); }
-        catch { setExnessState('Exness connected. This browser could not save the feed token.'); }
-      }
       if (closeFeedOnQuote && $('exness-feed-dialog').open) $('exness-feed-dialog').close();
       if (usesExnessChart()) demoChart?.reloadHistory(connectedBefore);
       connectedBefore = true;
-      if (!exnessSymbols.size && !catalogRequest) void loadExnessSymbols(token);
     }
   }, () => {
     if (savedExnessToken() === token) forgetExnessToken();
@@ -706,7 +605,7 @@ $('exness-feed-form').addEventListener('submit', async event => {
     const wasExness = usesExnessChart();
     await setGoldFeed(true);
     localStorage.setItem('owner-gold-chart-source', JSON.stringify($('gold-chart-source').value));
-    if (token !== activeExnessToken || !exnessFeed) {
+    if (token !== activeExnessToken || !stopExness || !Number.isFinite(lastExnessTime) || Date.now() - lastExnessTime >= 30000) {
       closeFeedOnQuote = true;
       startExnessConnection(token);
     } else {
@@ -714,8 +613,6 @@ $('exness-feed-form').addEventListener('submit', async event => {
     }
     if (wasExness !== usesExnessChart()) showMarket();
     else if (usesExnessChart()) demoChart?.reloadHistory();
-    selectPaperSymbol();
-    if (!exnessSymbols.size && !catalogRequest && exnessFeed) void loadExnessSymbols(token);
     repaint();
   } catch (error) { setExnessState(error.message); }
   finally { event.submitter.disabled = false; }
@@ -726,9 +623,7 @@ $('exness-use-indicative').addEventListener('click', async () => {
     await setGoldFeed(false);
     forgetExnessToken();
     resetExnessConnection();
-    exnessSymbols = new Set();
     if (wasExness) showMarket();
-    selectPaperSymbol();
     setExnessState('Using the indicative feed.');
     repaint();
     void pollQuotes();
@@ -925,7 +820,7 @@ chartTimeframe.addEventListener('change', () => {
 });
 async function enableOrderChart() {
   if (!usesLocalChart()) return;
-  const symbol = marketCode(prefs.symbol);
+  const symbol = feedCode(prefs.symbol);
   const interval = $('order-chart-timeframe').value;
   const exness = usesExnessChart();
   const target = symbol + ' ' + interval + (exness ? ' Exness' : '');
@@ -933,12 +828,12 @@ async function enableOrderChart() {
   chartTarget = target;
   const request = ++chartRequest;
   try {
-    const { openDemoChart } = await import('./demo-chart.js?v=exness-symbols');
-    if (request !== chartRequest || symbol !== marketCode(prefs.symbol)) return;
+    const { openDemoChart } = await import('./demo-chart.js?v=live-bid-candles');
+    if (request !== chartRequest || symbol !== feedCode(prefs.symbol)) return;
     demoChart?.close();
     demoChart = null;
     const history = exness
-      ? (before, signal) => exnessCandleHistory(activeExnessToken || savedExnessToken(), symbol, interval, before, signal)
+      ? (before, signal) => goldCandleHistory(activeExnessToken || savedExnessToken(), interval, before, signal)
       : null;
     demoChart = openDemoChart(host, symbol, interval, openExitEditor, history, prefs);
     demoChart.symbol = symbol;
@@ -959,11 +854,9 @@ for (const id of ['open-positions', 'pending-orders']) {
 }
 window.addEventListener('storage', event => {
   if (event.key === demoKey) repaint();
-  if (event.key === 'owner-gold-chart-source' || event.key === goldFeedSetting || event.key === null) {
+  if (feedCode(prefs.symbol) === 'XAUUSD' && (event.key === 'owner-gold-chart-source' || event.key === goldFeedSetting || event.key === null)) {
     showMarket();
-    selectPaperSymbol();
   }
-  if (event.key?.startsWith('owner-exness-paper-v1:')) syncExnessSubscriptions();
   if (event.key !== goldFeedSetting && event.key !== goldFeedTokenKey && event.key !== null) return;
   const token = exnessRequested() ? savedExnessToken() : '';
   if (token && token === activeExnessToken) return;
