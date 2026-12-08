@@ -74,6 +74,7 @@ function showPanel(name) {
 }
 function togglePaper() {
   $('paper').hidden = !$('paper').hidden;
+  if ($('paper').hidden) showPanel('');
   for (const button of [$('demo-summary'), $('trade-dock-toggle'), document.querySelector('[data-panel="paper"]')]) {
     button.setAttribute('aria-expanded', String(!$('paper').hidden));
   }

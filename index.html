@@ -3,7 +3,7 @@
 <title>TradingPRO | Owner Chart</title>
 <style>
 :root{color-scheme:dark;font:14px system-ui,sans-serif;background:#131722;color:#dde4ef}body{margin:0;display:flex;flex-direction:column;height:100dvh}.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px}h1{font-size:15px;margin:0 10px 0 0}button{background:#202734;color:inherit;border:1px solid #364456;border-radius:4px;padding:5px 9px;cursor:pointer}button[aria-pressed=true]{border-color:#54a69c;color:#acf3e8}#chart{flex:1;min-height:0}.tradingview-widget-container{height:100%;display:flex;flex-direction:column}.tradingview-widget-container__widget{flex:1;min-height:0}.tradingview-widget-copyright{text-align:center;padding:4px;font-size:12px}.tradingview-widget-copyright a{color:#bdceec}
-</style><script type="module" src="./owner-terminal.js?v=account-summary"></script><link rel="stylesheet" href="./owner-terminal.css?v=account-summary"></head>
+</style><script type="module" src="./owner-terminal.js?v=owner-header-controls"></script><link rel="stylesheet" href="./owner-terminal.css?v=owner-header-controls"></head>
 <body>
 
 <header class="owner-header">
@@ -13,11 +13,15 @@
     <button type="button" class="trade-sell" data-order="sell" aria-haspopup="dialog" disabled>Sell <strong id="header-sell-price">—</strong></button>
     <button type="button" class="trade-buy" data-order="buy" aria-haspopup="dialog" disabled>Buy <strong id="header-buy-price">—</strong></button>
   </div>
-  <button type="button" id="demo-summary" class="demo-summary" aria-controls="paper">
-    <span class="summary-metric"><span>Balance</span><strong id="header-balance">—</strong></span>
-    <span class="summary-metric"><span>Equity</span><strong id="header-equity">—</strong></span>
-    <span class="summary-metric"><span>P&amp;L</span><strong id="header-pnl">—</strong></span>
-  </button>
+  <div class="owner-account">
+    <button type="button" data-panel="paper" aria-label="Paper Trading" title="Paper Trading" aria-expanded="false" aria-controls="paper"><span>TRAD</span></button>
+    <button type="button" id="open-chart-settings" aria-label="Settings" title="Chart and trade settings" aria-haspopup="dialog" aria-controls="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v8m-4-4h8M5 5h14v14H5z"/></svg></button>
+    <button type="button" id="demo-summary" class="demo-summary" aria-controls="paper">
+      <span class="summary-metric"><span>Balance</span><strong id="header-balance">—</strong></span>
+      <span class="summary-metric"><span>Equity</span><strong id="header-equity">—</strong></span>
+      <span class="summary-metric"><span>P&amp;L</span><strong id="header-pnl">—</strong></span>
+    </button>
+  </div>
 </header>
 <div class="workspace">
 <main id="chart" aria-label="Market chart"></main>
@@ -33,7 +37,7 @@
 </aside>
 <aside id="panel" aria-label="Chart tools" hidden>
 <button type="button" id="close-panel" class="close-panel" aria-label="Close chart panel">×</button>
-<section id="watch" hidden><h2>Watchlist</h2>
+<section id="watch" hidden><h2>Paper watchlist</h2>
 <form id="watch-form"><label for="ticker">Add symbol</label><input id="ticker" list="feed-symbols" placeholder="Search symbol" required maxlength="45"><button>Add</button></form><datalist id="feed-symbols"></datalist>
 <div class="wl-cols" aria-hidden="true"><span>Symbol</span><span>Last</span><span>Chg</span><span>Chg%</span></div><ul id="watch-items" aria-label="Watchlist symbols"></ul></section>
 </aside>
@@ -120,12 +124,6 @@
   </div>
 </form>
 </dialog>
-<nav aria-label="Chart panels" class="rail">
-<button type="button" data-panel="watch" aria-label="Watchlist" title="Watchlist" aria-expanded="false" aria-controls="panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16l-6-4-6 4z"/></svg></button>
-<button type="button" data-panel="paper" aria-label="Paper Trading" title="Paper Trading" aria-expanded="false" aria-controls="paper"><span>TRAD</span></button>
-<button type="button" id="open-chart-settings" aria-label="Settings" title="Chart and trade settings" aria-haspopup="dialog" aria-controls="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v8m-4-4h8M5 5h14v14H5z"/></svg></button>
-
-</nav>
 </div>
 <footer id="trade-dock">
   <div class="dock-bar">
@@ -140,6 +138,7 @@
         <button type="button" data-paper-tab="positions">Open Positions</button>
         <button type="button" data-paper-tab="history">Trade History <span id="fill-count">(0)</span></button>
       </div>
+      <button type="button" data-panel="watch" aria-expanded="false" aria-controls="panel">Paper watchlist</button>
       <button type="button" id="demo-chart-toggle" aria-pressed="false">Trade plan</button>
     </div>
     <p class="trade-market"><strong id="paper-symbol"></strong> <span id="quote"></span></p>

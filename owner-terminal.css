@@ -1,30 +1,28 @@
 body{height:100dvh;margin:0}.workspace{display:flex;min-height:0;flex:1}.workspace #chart{flex:1;min-width:0}
-.rail{display:flex;flex-direction:column;gap:6px;padding:7px;background:#171e2b;border-left:1px solid #35415a}.rail button{padding:6px;color:#dbe6f3}.rail button[aria-expanded=true]{color:#9af1df;border-color:#50a292}
 #panel{width:min(290px,65vw);overflow:auto;border-left:1px solid #35415a;background:#192232;padding:12px}#panel[hidden],[hidden]{display:none!important}
 h2{font-size:16px;margin:0 0 12px}label,select,input{display:block;margin:5px 0}input,select{max-width:100%;padding:5px;background:#212a3c;color:#e7eef7;border:1px solid #4e5d73;border-radius:4px}input[type=checkbox]{display:inline}
 #watch-items,#fills{padding:0;list-style:none}#watch-items li{display:flex;gap:6px;margin:5px 0}#watch-items li button:first-child{flex:1;text-align:left}dl{display:grid;grid-template-columns:1fr auto;gap:5px}dd{margin:0}.order-actions{display:flex;gap:8px}#buy{border-color:#52b298}#sell{border-color:#cb647d}button:disabled{opacity:.5;cursor:default}
-@media(max-width:700px){.workspace{position:relative}.rail{padding:4px}.rail button{font-size:11px}#panel{position:absolute;z-index:2;right:58px;top:0;bottom:0;box-sizing:border-box}}
+@media(max-width:700px){.workspace{position:relative}#panel{position:absolute;z-index:2;right:0;top:0;bottom:0;box-sizing:border-box}}
 .trade-toolbar{display:flex;align-items:center;gap:6px;padding:6px 12px;background:#141d2d;border-bottom:1px solid #303e58}
 .mode-label{font-size:12px;color:#b8c6dc;margin-right:5px}.trade-buy,.trade-sell{font-weight:650;min-width:52px}.trade-buy{background:#173650;border-color:#4285c3}.trade-sell{background:#43232f;border-color:#b65d69}
-.rail{padding:5px;gap:5px;background:#131c2b}.rail button{width:34px;height:34px;padding:0;font-size:19px;line-height:1;border-color:transparent;background:transparent}.rail button:hover,.rail button[aria-expanded=true]{background:#25334c;border-color:#466282}
 #panel{width:min(310px,70vw);background:#172235}#panel h2{border-bottom:1px solid #334461;padding-bottom:9px;color:#edf3ff}.trade-settings-title{margin-top:20px}
 .watch-heading{display:flex;justify-content:space-between;color:#a8b8d0;font-size:12px;padding-bottom:5px}.watch-heading+form{display:grid;grid-template-columns:1fr auto;gap:6px}.watch-heading+form label{grid-column:1/-1}.watch-heading+form input,.watch-heading+form button{margin:0;min-width:0}.watch-heading+form button{align-self:stretch}
 #watch-items button[aria-pressed=true]{background:#203c56;color:#b8e4ff;border-color:#5284ac}#order[data-side=buy] #buy,#order[data-side=sell] #sell{outline:1px solid currentColor}
-@media(max-width:700px){#panel{right:45px}}
 
 .owner-header{display:flex;flex:none;align-items:center;gap:16px;padding:7px 12px;background:#111927;border-bottom:1px solid #35415a}
 .owner-brand{white-space:nowrap;color:#f0f4fa;font-size:16px}
 .owner-brand span{color:#ffbf49}
 
-.demo-summary{margin-left:auto;flex:none;display:flex;align-items:center;gap:9px;background:transparent;border-color:transparent;font-size:12px;white-space:nowrap}
+.owner-account{margin-left:auto;display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;min-width:0}
+.owner-account>button:not(.demo-summary){min-height:32px;padding:4px 8px}
+#open-chart-settings{display:grid;place-items:center}
+#open-chart-settings svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}
+.demo-summary{flex:none;display:flex;align-items:center;gap:9px;background:transparent;border-color:transparent;font-size:12px;white-space:nowrap}
 .summary-metric{display:grid;gap:2px;text-align:left;font-variant-numeric:tabular-nums}
 .summary-metric>span{color:#b8c6dc;font-size:11px}
 .summary-metric+.summary-metric{border-left:1px solid #427365;padding-left:9px}
 #header-pnl{color:#38d7a0}
 #header-pnl.negative{color:#ff8192}
-.rail{background:#101926}
-.rail button{font-size:10px;font-weight:700;display:grid;place-items:center}
-.rail svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}
 #panel{position:relative;box-sizing:border-box;flex:none;background:#141e2e;padding:14px}
 #panel h2{padding-right:30px}
 .close-panel{position:absolute;right:10px;top:8px;font-size:16px;padding:0 7px;background:transparent}
@@ -41,7 +39,6 @@ h2{font-size:16px;margin:0 0 12px}label,select,input{display:block;margin:5px 0}
 #buy{background:#155a49;border-color:#228d71}
 #sell{background:#772e42;border-color:#a74c62}
 @media(max-width:700px){
-  #panel{position:absolute;right:45px}
   .demo-summary{gap:5px}
 }
 
