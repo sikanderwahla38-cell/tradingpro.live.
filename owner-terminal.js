@@ -45,6 +45,7 @@ function showMarket() {
   script.textContent = JSON.stringify({
     autosize: true, symbol: prefs.symbol, interval: prefs.interval, timezone: prefs.timezone,
     theme: prefs.theme, style: prefs.style, locale: 'en', allow_symbol_change: true,
+    watchlist: Object.keys(marketNames),
     hide_side_toolbar: !prefs.drawings, withdateranges: prefs.dateRanges,
     hide_top_toolbar: !prefs.topToolbar, hide_volume: !prefs.volume, hide_legend: !prefs.legend,
   });
@@ -300,6 +301,7 @@ function repaint() {
   $('position-count').textContent = '(' + account.positions.length + ')';
   $('fill-count').textContent = '(' + account.history.length + ')';
   $('paper-symbol').textContent = paperSymbol;
+  $('header-trade-symbol').textContent = paperSymbol;
   $('equity').textContent = current || !account.positions.length ? money.format(account.cash + reserved + totalPnl) : '—';
   $('pnl').textContent = money.format(account.realized);
   const exnessGold = paperSymbol === goldSymbol && exnessRequested();
