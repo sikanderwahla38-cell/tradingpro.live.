@@ -1,6 +1,7 @@
 {
   "version": 1,
   "include": [
+    "/",
     "/tradingpro-tradingpro-staging-auth",
     "/tradingpro-tradingpro-staging-auth/*"
   ],
