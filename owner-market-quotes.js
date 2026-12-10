@@ -30,6 +30,38 @@ function tradingViewSymbol() {
   return Object.keys(marketNames).find(symbol => marketCode(symbol) === code) || 'BIQUOTE:' + code;
 }
 
+const advancedWidgetModule = 'https://widgets.tradingview-widget.com/w/en/tv-advanced-chart.js';
+const advancedWidgetTag = 'tv-advanced-chart';
+const chartTypes = { '0':'bars', '1':'candles', '2':'line', '3':'area', '8':'heikin-ashi' };
+let advancedWidgetReady;
+
+function mountTradingViewChart() {
+  const widget = document.createElement(advancedWidgetTag);
+  widget.style.cssText = 'display:block;width:100%;height:100%;color-scheme:' + prefs.theme;
+  widget.setAttribute('symbol', tradingViewSymbol());
+  widget.setAttribute('interval', prefs.interval === 'D' ? '1D' : prefs.interval);
+  widget.setAttribute('timezone', prefs.timezone);
+  widget.setAttribute('chart-type', chartTypes[prefs.style] ?? 'candles');
+  widget.setAttribute('watchlist', JSON.stringify(watchlist.filter(symbol => !/^(BIQUOTE|EXNESS):/.test(symbol))));
+  widget.setAttribute('studies', JSON.stringify([
+    ...(prefs.sma ? [{id:'STD;SMA',overlay:true,inputs:{length:20}}] : []),
+    ...(prefs.ema ? [{id:'STD;EMA',overlay:true,inputs:{length:50}}] : []),
+  ]));
+  widget.setAttribute('allow-symbol-change', '');
+  widget.toggleAttribute('show-drawing-toolbar', prefs.drawings);
+  widget.toggleAttribute('hide-top-toolbar', !prefs.topToolbar);
+  widget.toggleAttribute('show-date-ranges', prefs.dateRanges);
+  widget.toggleAttribute('hide-volume', !prefs.volume);
+  widget.toggleAttribute('hide-legend', !prefs.legend);
+  host.replaceChildren(widget);
+
+  advancedWidgetReady ??= import(advancedWidgetModule).then(() => customElements.whenDefined(advancedWidgetTag));
+  advancedWidgetReady.catch(() => {
+    advancedWidgetReady = undefined;
+    if (widget.isConnected) showLegacyTradingViewChart();
+  });
+}
+
 function showMarket() {
   const feedOnly = usesLocalChart();
   const quickOrders = $('quick-orders');
@@ -46,6 +78,12 @@ function showMarket() {
     void enableOrderChart();
     return;
   }
+  mountTradingViewChart();
+  host.append(card);
+}
+
+function showLegacyTradingViewChart() {
+  const card = $('trade-plan-card');
   const container = document.createElement('div');
   container.className = 'tradingview-widget-container';
   const widget = document.createElement('div');
