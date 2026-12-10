@@ -51,6 +51,20 @@ function applyChartColors() {
       else host.style.removeProperty(token);
     }
   }
+  const scaleColor = '--tv-widget-scales-font-color';
+  const gridColor = '--tv-widget-chart-grid-color';
+  if (!isChartColor(colors.background)) {
+    host.style.removeProperty(scaleColor);
+    host.style.removeProperty(gridColor);
+    return;
+  }
+  const [red, green, blue] = colors.background.slice(1).match(/../g).map(pair => {
+    const channel = parseInt(pair, 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  const darkCanvas = 0.2126 * red + 0.7152 * green + 0.0722 * blue < 0.18;
+  host.style.setProperty(scaleColor, darkCanvas ? '#f1f5f9' : '#182230');
+  host.style.setProperty(gridColor, darkCanvas ? 'rgba(241, 245, 249, 0.16)' : 'rgba(24, 34, 48, 0.13)');
 }
 
 function mountTradingViewChart() {
