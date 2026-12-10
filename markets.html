@@ -20,7 +20,10 @@
   .owner-chart-shell .owner-chart-actions :is(button,a){position:static}
   .owner-chart-shell #open-symbol-search{margin-left:auto}
 }
-</style><script type="module" src="./owner-market-quotes.js?v=superchart-replay"></script><link rel="stylesheet" href="./owner-terminal.css?v=watchlist-replay"></head>
+#trade-replay-settings{display:inline-flex;align-items:center;gap:5px;min-height:29px;box-sizing:border-box;padding:4px 9px;border:1px solid #465b73;border-radius:4px;background:#202734;color:#edf3ff;text-decoration:none}
+#trade-replay-settings:hover{background:#283d57}
+#trade-replay-settings:focus-visible{outline:2px solid #6db7ff;outline-offset:2px}
+</style><script type="module" src="./owner-market-quotes.js?v=trade-replay-shortcut"></script><link rel="stylesheet" href="./owner-terminal.css?v=watchlist-replay"></head>
 <body>
 
 <header class="owner-header">
@@ -181,6 +184,7 @@
         <button type="button" data-paper-tab="history">Trade History <span id="fill-count">(0)</span></button>
       </div>
       <button type="button" data-panel="watch" aria-expanded="false" aria-controls="panel">Paper watchlist</button>
+      <a id="trade-replay-settings" href="https://www.tradingview.com/chart/" target="_blank" rel="noopener noreferrer" aria-label="Open TradingView Replay settings in a new tab">TradingView Replay settings <span aria-hidden="true">↗</span></a>
       <button type="button" id="demo-chart-toggle" aria-pressed="false">Trade plan</button>
     </div>
     <p class="trade-market"><strong id="paper-symbol"></strong> <span id="quote"></span></p>
