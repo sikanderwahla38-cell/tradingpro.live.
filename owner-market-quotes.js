@@ -1,6 +1,6 @@
 import { openExnessFeed, exnessCandleHistory, exnessInstruments } from './exness-market-feed.js';
 import { feedRequest, feedCode } from './tradingpro-feed.js?v=e336f7e';
-import { closePosition, executionPrice, exitPrice, openPosition, profit, requiredMargin, restoreAccount, settleQuote, validateExits } from './paper-account.js?v=e336f7e';
+import { closePosition, executionPrice, exitPrice, openPosition, profit, requiredMargin, restoreAccount, settleQuote, validateExits } from './paper-account.js?v=paper-history-entry';
 const host = document.querySelector('#chart');
 let demoChart = null;
 let showTradePlan = true;
@@ -305,6 +305,7 @@ const paperTabs = document.querySelectorAll('[data-paper-tab]');
 function selectPaperView(view) {
   for (const tab of paperTabs) tab.setAttribute('aria-pressed', String(tab.dataset.paperTab === view));
   $('paper-positions').hidden = view !== 'positions';
+  if ($('paper-pending')) $('paper-pending').hidden = view !== 'pending';
   $('paper-history').hidden = view !== 'history';
 }
 for (const tab of paperTabs) tab.addEventListener('click', () => selectPaperView(tab.dataset.paperTab));
@@ -582,6 +583,11 @@ function repaint() {
   $('header-pnl').classList.toggle('negative', hasCurrentEquity && accountPnl < 0);
   $('position-count').textContent = '(' + account.positions.length + ')';
   $('fill-count').textContent = '(' + account.history.length + ')';
+  if ($('positions-count')) {
+    $('positions-count').textContent = $('position-count').textContent;
+    $('pending-count').textContent = '(' + account.pending.length + ')';
+    $('paper-close-all').disabled = !current || !account.positions.length;
+  }
   $('paper-symbol').textContent = paperSymbol;
   $('header-trade-symbol').textContent = paperSymbol;
   $('equity').textContent = equity;
@@ -608,18 +614,69 @@ function repaint() {
   if ($('order-ticket').open) repaintTicket();
 }
 
+function paperRow(body, summary, cells, actions = []) {
+  if ($(body).tagName !== 'TBODY') {
+    const row = document.createElement('li');
+    row.append(summary, ...actions);
+    return row;
+  }
+  const row = document.createElement('tr');
+  for (const [value, style] of cells) {
+    const cell = row.insertCell();
+    cell.textContent = value;
+    if (style) cell.className = style;
+  }
+  if (actions.length) {
+    const cell = row.insertCell();
+    cell.className = 'market-paper-row-actions';
+    cell.append(...actions);
+  }
+  return row;
+}
+
+function paperPnlClass(value) {
+  return value > 0 ? 'is-profit' : value < 0 ? 'is-loss' : '';
+}
+
+$('paper-close-all')?.addEventListener('click', async () => {
+  const key = demoKey;
+  try {
+    await withPaperAccount(key, () => {
+      if (key !== demoKey || !fresh()) throw Error('Wait for a fresh quote to close these positions.');
+      const account = getAccount(key);
+      for (const position of account.positions) closePosition(account, position, quote, 'Close All');
+      savePaper(account, key);
+    });
+    message('Demo positions closed.');
+  } catch (error) { message(error.message); }
+  repaint();
+});
+
+$('paper-reset')?.addEventListener('click', async () => {
+  if (!window.confirm('Reset the ' + paperSymbol + ' demo account to $10,000 and clear its positions, orders and history?')) return;
+  const key = demoKey;
+  await withPaperAccount(key, () => savePaper(restoreAccount(null), key));
+  syncExnessSubscriptions();
+  message('Demo balance reset.');
+  repaint();
+});
+
 function repaintLists(account, current) {
   $('empty-positions').hidden = account.positions.length > 0;
   $('empty-pending').hidden = account.pending.length > 0;
   $('empty-fills').hidden = account.history.length > 0;
   $('open-positions').replaceChildren(...account.positions.map(position => {
-    const row = document.createElement('li');
-    const details = document.createElement('span');
     const lots = position.lots ?? position.quantity / contractSize(paperSymbol);
-    details.textContent = position.side.toUpperCase() + ' ' + priceText(lots) + ' lots @ ' + priceText(position.entry)
+    const mark = current ? exitPrice(position, quote) : null;
+    const livePnl = current ? profit(position, mark) : null;
+    const side = position.side.toUpperCase();
+    const details = side + ' ' + priceText(lots) + ' lots @ ' + priceText(position.entry)
       + ' · TP ' + priceText(position.take) + ' · SL ' + priceText(position.stop)
-      + (current ? ' · P&L ' + signedMoney(profit(position, exitPrice(position, quote))) : '');
-    row.append(details, actionButton('Show on chart', () => {
+      + (current ? ' · P&L ' + signedMoney(livePnl) : '');
+    const cells = [[paperSymbol], [side, 'side-' + position.side], [priceText(lots)], [priceText(position.entry)],
+      [priceText(mark)], [priceText(position.take), 'tp-value'], [priceText(position.stop), 'sl-value'],
+      [current ? signedMoney(livePnl) : '—', paperPnlClass(livePnl)]];
+    return paperRow('open-positions', details, cells, [actionButton('Show on chart', () => {
       revealTradePlan(position.id);
       repaint();
     }), actionButton('Edit TP/SL', () => openExitEditor(position.id)), actionButton('Close demo trade', async () => {
@@ -637,12 +694,13 @@ function repaintLists(account, current) {
         message('Demo position closed.');
       } catch (error) { message(error.message); }
       repaint();
-    }));
-    return row;
+    })]);
   }));
   $('pending-orders').replaceChildren(...account.pending.map(order => {
-    const row = document.createElement('li');
-    row.append(order.side.toUpperCase() + ' ' + order.type + ' @ ' + priceText(order.trigger), actionButton('Cancel', async () => {
+    const side = order.side.toUpperCase() + ' ' + order.type;
+    const cells = [[paperSymbol], [side, 'side-' + order.side], [priceText(order.lots ?? order.quantity / contractSize(paperSymbol))],
+      [priceText(order.trigger)], [priceText(order.exits?.take), 'tp-value'], [priceText(order.exits?.stop), 'sl-value']];
+    return paperRow('pending-orders', side + ' @ ' + priceText(order.trigger), cells, [actionButton('Cancel', async () => {
       const key = demoKey;
       await withPaperAccount(key, () => {
         const latest = getAccount(key);
@@ -652,15 +710,19 @@ function repaintLists(account, current) {
       $('trade-dock-toggle').focus();
       message('Pending order canceled.');
       repaint();
-    }));
-    return row;
+    })]);
   }));
   $('fills').replaceChildren(...account.history.map(fill => {
-    const item = document.createElement('li');
-    item.textContent = new Date(fill.time).toLocaleString() + ' · ' + fill.side.toUpperCase() + ' ' + priceText(fill.quantity)
+    const time = new Date(fill.time).toLocaleString();
+    const closed = Number.isFinite(fill.pnl);
+    const side = closed ? (fill.side === 'buy' ? 'sell' : 'buy') : fill.side;
+    const pnl = closed ? signedMoney(fill.pnl) : '—';
+    const details = time + ' · ' + fill.side.toUpperCase() + ' ' + priceText(fill.quantity)
       + ' units @ ' + priceText(fill.price) + (fill.reason ? ' · ' + fill.reason : '')
-      + (Number.isFinite(fill.pnl) ? ' · ' + signedMoney(fill.pnl) : '');
-    return item;
+      + (closed ? ' · ' + pnl : '');
+    return paperRow('fills', details, [[time], [paperSymbol], [side.toUpperCase(), 'side-' + side],
+      [priceText(fill.quantity / contractSize(paperSymbol))], [priceText(closed ? fill.entry : fill.price)],
+      [closed ? priceText(fill.price) : '—'], [fill.reason || '—'], [pnl, paperPnlClass(fill.pnl)]]);
   }));
 }
 
