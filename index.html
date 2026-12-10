@@ -6,21 +6,21 @@
 
 .owner-chart-shell{position:relative;display:flex;flex:1;flex-direction:column;min-height:0}
 .owner-chart-actions{position:absolute;inset:0;z-index:3;pointer-events:none}
-.owner-chart-actions button{position:absolute;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:31px;padding:4px 8px;border-color:#4a5e76;background:#162438;color:#f2f6fc;cursor:pointer;pointer-events:auto;font-size:12px;font-weight:650}
-.owner-chart-actions button:hover{background:#283d57}
-.owner-chart-actions button:focus-visible{outline:2px solid #6db7ff;outline-offset:2px}
-#open-replay{left:581px;top:6px}
+.owner-chart-actions :is(button,a){position:absolute;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:31px;padding:4px 8px;border-color:#4a5e76;background:#162438;color:#f2f6fc;cursor:pointer;pointer-events:auto;font-size:12px;font-weight:650}
+.owner-chart-actions :is(button,a):hover{background:#283d57}
+.owner-chart-actions :is(button,a):focus-visible{outline:2px solid #6db7ff;outline-offset:2px}
+#open-replay{left:581px;top:6px;border:1px solid #4a5e76;border-radius:4px;text-decoration:none;box-sizing:border-box}
 #open-symbol-search{right:55px;top:52px;min-width:31px;padding:0;font-size:20px;font-weight:500}
 #open-indicators[hidden]{display:none}
 .owner-chart-shell.has-own-actions .owner-chart-actions,.owner-chart-shell:has(#panel:not([hidden])) .owner-chart-actions{position:static;display:flex;align-items:center;gap:7px;padding:4px 8px;border-bottom:1px solid #35415a;background:#111927;pointer-events:auto}
-.owner-chart-shell.has-own-actions .owner-chart-actions button,.owner-chart-shell:has(#panel:not([hidden])) .owner-chart-actions button{position:static}
+.owner-chart-shell.has-own-actions .owner-chart-actions :is(button,a),.owner-chart-shell:has(#panel:not([hidden])) .owner-chart-actions :is(button,a){position:static}
 .owner-chart-shell.has-own-actions #open-symbol-search,.owner-chart-shell:has(#panel:not([hidden])) #open-symbol-search{margin-left:auto}
 @media(max-width:950px){
   .owner-chart-shell .owner-chart-actions{position:static;display:flex;align-items:center;gap:7px;padding:4px 8px;border-bottom:1px solid #35415a;background:#111927;pointer-events:auto}
-  .owner-chart-shell .owner-chart-actions button{position:static}
+  .owner-chart-shell .owner-chart-actions :is(button,a){position:static}
   .owner-chart-shell #open-symbol-search{margin-left:auto}
 }
-</style><script type="module" src="./owner-market-quotes.js?v=replay-watchlist-actions"></script><link rel="stylesheet" href="./owner-terminal.css?v=watchlist-replay"></head>
+</style><script type="module" src="./owner-market-quotes.js?v=superchart-replay"></script><link rel="stylesheet" href="./owner-terminal.css?v=watchlist-replay"></head>
 <body>
 
 <header class="owner-header">
@@ -38,7 +38,7 @@
 <div class="owner-chart-shell" id="owner-chart-shell">
 <nav class="owner-chart-actions" aria-label="Chart and watchlist actions">
   <button type="button" id="open-indicators" aria-haspopup="dialog" aria-controls="indicators" hidden>Indicators</button>
-  <button type="button" id="open-replay" aria-haspopup="dialog" aria-controls="replay">Replay</button>
+  <a id="open-replay" href="https://www.tradingview.com/chart/" target="_blank" rel="noopener noreferrer" aria-label="Replay on TradingView (opens in a new tab)" title="Open TradingView Bar Replay">Replay <span aria-hidden="true">↗</span></a>
   <button type="button" id="open-symbol-search" aria-label="Add symbol to watchlist" title="Add symbol to watchlist" aria-haspopup="dialog" aria-controls="symbol-search">+</button>
 </nav>
 <div class="workspace">
@@ -82,10 +82,6 @@
     <button value="apply">Apply</button>
   </div>
 </form></dialog>
-<dialog id="replay" class="chart-tool-dialog" aria-labelledby="replay-title"><header class="trade-dialog-head"><h2 id="replay-title">Bar replay</h2><button type="button" data-close="replay" aria-label="Close replay">×</button></header>
-<p id="replay-source"></p><div id="replay-chart"></div>
-<p id="replay-state" role="status"></p><div class="replay-controls"><label>Replay position <input type="range" id="replay-position" min="1" max="1" value="1"></label>
-<button id="replay-play" type="button">Play</button><button id="replay-step" type="button">Next candle</button><button id="replay-retry" type="button" hidden>Retry</button></div></dialog>
 <dialog id="order-ticket" aria-labelledby="ticket-symbol">
 <form id="order">
   <header class="trade-dialog-head"><h2 id="ticket-symbol"></h2><button type="button" data-close="order-ticket" aria-label="Close order ticket">×</button></header>
