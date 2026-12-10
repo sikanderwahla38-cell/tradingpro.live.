@@ -9,7 +9,8 @@ function marketCode(symbol) {
   return symbol.startsWith('EXNESS:') ? symbol.slice('EXNESS:'.length) : feedCode(symbol);
 }
 function exnessCandlesSelected() {
-  return exnessRequested() && load('owner-gold-chart-source', 'tradingview') === 'exness';
+  return !document.body.hasAttribute('data-tradingview-chart') &&
+    exnessRequested() && load('owner-gold-chart-source', 'tradingview') === 'exness';
 }
 function usesExnessQuote(symbol) {
   return exnessRequested() && (
