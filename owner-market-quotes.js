@@ -84,6 +84,7 @@ function updateSuperchartLink(widget) {
     url.searchParams.set('interval', chartInterval.replace(/^1([DWM])$/, '$1'));
   }
   $('open-replay').href = url.href;
+  $('trade-replay-settings').href = url.href;
 }
 
 function setChartActions(useOwnToolbar) {
