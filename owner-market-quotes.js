@@ -1,4 +1,3 @@
-import { intervals, indicativeHistory, mountReplay } from './chart-display.js?v=watchlist-replay';
 import { openExnessFeed, exnessCandleHistory, exnessInstruments } from './exness-market-feed.js';
 import { feedRequest, feedCode } from './tradingpro-feed.js?v=e336f7e';
 import { closePosition, executionPrice, exitPrice, openPosition, profit, requiredMargin, restoreAccount, settleQuote, validateExits } from './paper-account.js?v=e336f7e';
@@ -90,12 +89,14 @@ function mountTradingViewChart() {
   host.replaceChildren(widget);
   const chartSymbolObserver = new MutationObserver(() => {
     const symbol = widget.getAttribute('symbol');
-    if (!widget.isConnected || !symbol || symbol === tradingViewSymbol()) return;
+    if (!widget.isConnected) return;
+    updateSuperchartLink(widget);
+    if (!symbol || symbol === tradingViewSymbol()) return;
     prefs.symbol = symbol;
     localStorage.setItem('tv-owner-settings', JSON.stringify(prefs));
     selectPaperSymbol();
   });
-  chartSymbolObserver.observe(widget, {attributes:true, attributeFilter:['symbol']});
+  chartSymbolObserver.observe(widget, {attributes:true, attributeFilter:['symbol','interval']});
 
   advancedWidgetReady ??= import(advancedWidgetModule).then(() => customElements.whenDefined(advancedWidgetTag));
   advancedWidgetReady.catch(() => {
@@ -104,8 +105,30 @@ function mountTradingViewChart() {
   });
 }
 
+function updateSuperchartLink(widget) {
+  const chartSymbol = widget?.getAttribute('symbol') || tradingViewSymbol();
+  const ticker = chartSymbol.startsWith('BIQUOTE:') ? marketCode(prefs.symbol) : chartSymbol;
+  const chartInterval = usesLocalChart()
+    ? ({'15m':'15','1h':'60','4h':'240','1d':'D'})[$('order-chart-timeframe').value]
+    : widget?.getAttribute('interval') || prefs.interval;
+  const url = new URL('https://www.tradingview.com/chart/');
+  if (/^(?:[A-Z0-9._-]+:)?[A-Z0-9._!/-]+$/i.test(ticker)) url.searchParams.set('symbol', ticker);
+  if (chartInterval && /^(?:[1-9]\d{0,3}|(?:[1-9]\d?)?[DWM])$/.test(chartInterval)) {
+    url.searchParams.set('interval', chartInterval.replace(/^1([DWM])$/, '$1'));
+  }
+  $('open-replay').href = url.href;
+  $('trade-replay-settings').href = url.href;
+}
+
+function setChartActions(useOwnToolbar) {
+  $('owner-chart-shell').classList.toggle('has-own-actions', useOwnToolbar);
+  $('open-indicators').hidden = !useOwnToolbar;
+}
+
 function showMarket() {
   const feedOnly = usesLocalChart();
+  setChartActions(feedOnly || !prefs.topToolbar);
+  updateSuperchartLink();
   $('chart-appearance-open').hidden = feedOnly;
   const quickOrders = $('quick-orders');
   quickOrders.classList.toggle('has-chart-toolbar', !feedOnly && prefs.topToolbar);
@@ -126,6 +149,7 @@ function showMarket() {
 }
 
 function showLegacyTradingViewChart() {
+  setChartActions(true);
   $('chart-appearance-open').hidden = true;
   const card = $('trade-plan-card');
   const container = document.createElement('div');
@@ -431,16 +455,6 @@ $('indicators').querySelector('form').addEventListener('submit', event => {
   prefs.sma = $('study-sma').checked;
   prefs.ema = $('study-ema').checked;
   applySettings();
-});
-$('open-replay').addEventListener('click', () => {
-  const dialog = $('replay');
-  const symbol = marketCode(prefs.symbol);
-  const interval = usesLocalChart() ? $('order-chart-timeframe').value : (intervals[prefs.interval] || '15m');
-  const exness = usesExnessChart();
-  dialog.showModal();
-  mountReplay(dialog, prefs, symbol, interval, signal => exness
-    ? exnessCandleHistory(activeExnessToken || savedExnessToken(), symbol, interval, null, signal)
-    : indicativeHistory(symbol, interval, signal), exness ? 'Exness Bid' : 'TradingPRO indicative history');
 });
 
 const goldFeedSetting = 'owner-use-exness-gold-feed';
@@ -1025,6 +1039,7 @@ const storedInterval = load('owner-chart-timeframe', '15m');
 if ([...chartTimeframe.options].some(option => option.value === storedInterval)) chartTimeframe.value = storedInterval;
 chartTimeframe.addEventListener('change', () => {
   localStorage.setItem('owner-chart-timeframe', JSON.stringify(chartTimeframe.value));
+  updateSuperchartLink();
   if (usesLocalChart()) void enableOrderChart();
 });
 async function enableOrderChart() {

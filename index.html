@@ -4,6 +4,25 @@
 <style>
 :root{color-scheme:dark;font:14px system-ui,sans-serif;background:#131722;color:#dde4ef}body{margin:0;display:flex;flex-direction:column;height:100dvh}.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px}h1{font-size:15px;margin:0 10px 0 0}button{background:#202734;color:inherit;border:1px solid #364456;border-radius:4px;padding:5px 9px;cursor:pointer}button[aria-pressed=true]{border-color:#54a69c;color:#acf3e8}#chart{flex:1;min-height:0}.tradingview-widget-container{height:100%;display:flex;flex-direction:column}.tradingview-widget-container__widget{flex:1;min-height:0}.tradingview-widget-copyright{text-align:center;padding:4px;font-size:12px}.tradingview-widget-copyright a{color:#bdceec}
 
+.owner-chart-shell{position:relative;display:flex;flex:1;flex-direction:column;min-height:0}
+.owner-chart-actions{position:absolute;inset:0;z-index:3;pointer-events:none}
+.owner-chart-actions :is(button,a){position:absolute;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:31px;padding:4px 8px;border-color:#4a5e76;background:#162438;color:#f2f6fc;cursor:pointer;pointer-events:auto;font-size:12px;font-weight:650}
+.owner-chart-actions :is(button,a):hover{background:#283d57}
+.owner-chart-actions :is(button,a):focus-visible{outline:2px solid #6db7ff;outline-offset:2px}
+#open-replay{left:581px;top:6px;border:1px solid #4a5e76;border-radius:4px;text-decoration:none;box-sizing:border-box}
+#open-symbol-search{right:55px;top:52px;min-width:31px;padding:0;font-size:20px;font-weight:500}
+#open-indicators[hidden]{display:none}
+.owner-chart-shell.has-own-actions .owner-chart-actions,.owner-chart-shell:has(#panel:not([hidden])) .owner-chart-actions{position:static;display:flex;align-items:center;gap:7px;padding:4px 8px;border-bottom:1px solid #35415a;background:#111927;pointer-events:auto}
+.owner-chart-shell.has-own-actions .owner-chart-actions :is(button,a),.owner-chart-shell:has(#panel:not([hidden])) .owner-chart-actions :is(button,a){position:static}
+.owner-chart-shell.has-own-actions #open-symbol-search,.owner-chart-shell:has(#panel:not([hidden])) #open-symbol-search{margin-left:auto}
+@media(max-width:950px){
+  .owner-chart-shell .owner-chart-actions{position:static;display:flex;align-items:center;gap:7px;padding:4px 8px;border-bottom:1px solid #35415a;background:#111927;pointer-events:auto}
+  .owner-chart-shell .owner-chart-actions :is(button,a){position:static}
+  .owner-chart-shell #open-symbol-search{margin-left:auto}
+}
+#trade-replay-settings{display:inline-flex;align-items:center;gap:5px;min-height:29px;box-sizing:border-box;padding:4px 9px;border:1px solid #465b73;border-radius:4px;background:#202734;color:#edf3ff;text-decoration:none}
+#trade-replay-settings:hover{background:#283d57}
+#trade-replay-settings:focus-visible{outline:2px solid #6db7ff;outline-offset:2px}
 #chart-appearance-open{position:absolute;z-index:3;top:6px;right:44px;min-height:31px;padding:4px 9px;display:flex;align-items:center;gap:5px;background:#172638;color:#f2f6fb;border-color:#465b73;font-size:12px;cursor:pointer}
 #chart-appearance-open[hidden]{display:none}
 #chart-appearance-open svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6}
@@ -18,16 +37,11 @@
 #chart-appearance .appearance-actions [value=reset]{margin-right:auto}
 #chart-appearance .appearance-actions [value=apply]{background:#255c9e;border-color:#5c98d4;color:#fff}
 @media(max-width:700px){#chart-appearance-open span{display:none}}
-</style><script type="module" src="./owner-market-quotes.js?v=chart-appearance"></script><link rel="stylesheet" href="./owner-terminal.css?v=watchlist-replay"></head>
+</style><script type="module" src="./owner-market-quotes.js?v=chart-appearance-and-replay"></script><link rel="stylesheet" href="./owner-terminal.css?v=watchlist-replay"></head>
 <body>
 
 <header class="owner-header">
   <strong class="owner-brand">Trading<span>PRO</span></strong>
-  <nav class="owner-chart-tools" aria-label="Chart controls">
-    <button type="button" id="open-symbol-search" aria-haspopup="dialog" aria-controls="symbol-search">Search Symbol</button>
-    <button type="button" id="open-indicators" aria-haspopup="dialog" aria-controls="indicators">Indicators</button>
-    <button type="button" id="open-replay" aria-haspopup="dialog" aria-controls="replay">Replay</button>
-  </nav>
   <div class="owner-account">
     <button type="button" data-panel="paper" aria-label="Paper Trading" title="Paper Trading" aria-expanded="false" aria-controls="trade-dock"><span>TRAD</span></button>
     <button type="button" id="open-chart-settings" aria-label="Settings" title="Chart and trade settings" aria-haspopup="dialog" aria-controls="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v8m-4-4h8M5 5h14v14H5z"/></svg></button>
@@ -38,6 +52,12 @@
     </div>
   </div>
 </header>
+<div class="owner-chart-shell" id="owner-chart-shell">
+<nav class="owner-chart-actions" aria-label="Chart and watchlist actions">
+  <button type="button" id="open-indicators" aria-haspopup="dialog" aria-controls="indicators" hidden>Indicators</button>
+  <a id="open-replay" href="https://www.tradingview.com/chart/" target="_blank" rel="noopener noreferrer" aria-label="Replay on TradingView (opens in a new tab)" title="Open TradingView Bar Replay">Replay <span aria-hidden="true">↗</span></a>
+  <button type="button" id="open-symbol-search" aria-label="Add symbol to watchlist" title="Add symbol to watchlist" aria-haspopup="dialog" aria-controls="symbol-search">+</button>
+</nav>
 <div class="workspace">
 <main id="chart" aria-label="Market chart"></main>
 <button id="chart-appearance-open" type="button" aria-label="Chart appearance" aria-haspopup="dialog" aria-controls="chart-appearance" title="Chart appearance" hidden>
@@ -66,7 +86,7 @@
 <div class="wl-cols" aria-hidden="true"><span>Symbol</span><span>Last</span><span>Chg</span><span>Chg%</span></div><ul id="watch-items" aria-label="Watchlist symbols"></ul></section>
 </aside>
 <dialog id="symbol-search" class="chart-tool-dialog" aria-labelledby="symbol-search-title">
-  <header class="trade-dialog-head"><h2 id="symbol-search-title">Search Symbol</h2><button type="button" data-close="symbol-search" aria-label="Close symbol search">×</button></header>
+  <header class="trade-dialog-head"><h2 id="symbol-search-title">Add symbol to watchlist</h2><button type="button" data-close="symbol-search" aria-label="Close symbol search">×</button></header>
   <form id="symbol-search-form" class="trade-dialog-body">
     <label for="symbol-query">Symbol or pair</label>
     <input id="symbol-query" type="search" maxlength="45" required autocomplete="off" placeholder="Search EURUSD, BTCUSD or EXCHANGE:SYMBOL">
@@ -83,10 +103,6 @@
     <button value="apply">Apply</button>
   </div>
 </form></dialog>
-<dialog id="replay" class="chart-tool-dialog" aria-labelledby="replay-title"><header class="trade-dialog-head"><h2 id="replay-title">Bar replay</h2><button type="button" data-close="replay" aria-label="Close replay">×</button></header>
-<p id="replay-source"></p><div id="replay-chart"></div>
-<p id="replay-state" role="status"></p><div class="replay-controls"><label>Replay position <input type="range" id="replay-position" min="1" max="1" value="1"></label>
-<button id="replay-play" type="button">Play</button><button id="replay-step" type="button">Next candle</button><button id="replay-retry" type="button" hidden>Retry</button></div></dialog>
 <dialog id="order-ticket" aria-labelledby="ticket-symbol">
 <form id="order">
   <header class="trade-dialog-head"><h2 id="ticket-symbol"></h2><button type="button" data-close="order-ticket" aria-label="Close order ticket">×</button></header>
@@ -196,6 +212,7 @@
 </dialog>
 <p id="message" role="status"></p>
 </div>
+</div>
 <footer id="trade-dock" hidden>
   <div class="dock-bar">
     <button type="button" id="trade-dock-toggle" aria-expanded="false" aria-controls="trade-dock">Paper trading <span id="position-count">(0)</span></button>
@@ -209,6 +226,7 @@
         <button type="button" data-paper-tab="history">Trade History <span id="fill-count">(0)</span></button>
       </div>
       <button type="button" data-panel="watch" aria-expanded="false" aria-controls="panel">Paper watchlist</button>
+      <a id="trade-replay-settings" href="https://www.tradingview.com/chart/" target="_blank" rel="noopener noreferrer" aria-label="Open TradingView Replay settings in a new tab">TradingView Replay settings <span aria-hidden="true">↗</span></a>
       <button type="button" id="demo-chart-toggle" aria-pressed="false">Trade plan</button>
     </div>
     <p class="trade-market"><strong id="paper-symbol"></strong> <span id="quote"></span></p>
