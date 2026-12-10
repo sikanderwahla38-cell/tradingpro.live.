@@ -10,7 +10,7 @@ export function onRequest({request}) {
 
   const path = saved === 'tradingview' ? '/markets' : terminal;
   const destination = new URL(path + url.search, url);
-  if (saved === 'exness') destination.searchParams.set('guest', '1');
+  if (path === terminal) destination.searchParams.set('guest', '1');
   return new Response(null, {
     status:302,
     headers:{Location:destination.href, 'Cache-Control':'private, no-store'}
