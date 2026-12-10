@@ -23,7 +23,16 @@
 #trade-replay-settings{display:inline-flex;align-items:center;gap:5px;min-height:29px;box-sizing:border-box;padding:4px 9px;border:1px solid #465b73;border-radius:4px;background:#202734;color:#edf3ff;text-decoration:none}
 #trade-replay-settings:hover{background:#283d57}
 #trade-replay-settings:focus-visible{outline:2px solid #6db7ff;outline-offset:2px}
-#chart-appearance-open{position:absolute;z-index:3;top:6px;right:44px;min-height:31px;padding:4px 9px;display:flex;align-items:center;gap:5px;background:#172638;color:#f2f6fb;border-color:#465b73;font-size:12px;cursor:pointer}
+/* Keep the trade controls beside Appearance and clear of the price plot. */
+.owner-chart-top{position:absolute;z-index:3;top:6px;right:44px;display:flex;align-items:center;justify-content:flex-end;gap:6px}
+.owner-chart-top #quick-orders{position:static;display:flex;align-items:center;gap:5px}
+.owner-chart-top #quick-orders[hidden]{display:none}
+.owner-chart-top #quick-orders button{min-height:29px;white-space:nowrap}
+.owner-chart-top #header-trade-symbol{order:-1;white-space:nowrap}
+.owner-chart-shell.has-own-actions .owner-chart-top,
+.owner-chart-shell:has(#panel:not([hidden])) .owner-chart-top{position:static;padding:3px 8px;background:#111927}
+@media(max-width:950px){.owner-chart-top{position:static;padding:3px 8px;background:#111927}}
+#chart-appearance-open{min-height:31px;padding:4px 9px;display:flex;align-items:center;gap:5px;background:#172638;color:#f2f6fb;border-color:#465b73;font-size:12px;cursor:pointer}
 #chart-appearance-open[hidden]{display:none}
 #chart-appearance-open svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6}
 #chart-appearance-open:hover{background:#283c54}
@@ -58,17 +67,19 @@
   <a id="open-replay" href="https://www.tradingview.com/chart/" target="_blank" rel="noopener noreferrer" aria-label="Replay on TradingView (opens in a new tab)" title="Open TradingView Bar Replay">Replay <span aria-hidden="true">↗</span></a>
   <button type="button" id="open-symbol-search" aria-label="Add symbol to watchlist" title="Add symbol to watchlist" aria-haspopup="dialog" aria-controls="symbol-search">+</button>
 </nav>
-<div class="workspace">
-<main id="chart" aria-label="Market chart"></main>
-<button id="chart-appearance-open" type="button" aria-label="Chart appearance" aria-haspopup="dialog" aria-controls="chart-appearance" title="Chart appearance" hidden>
-  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 3-.6 2.4a7 7 0 0 0-1.6.9L5.4 5.6 3.5 9l1.8 1.7a7 7 0 0 0 0 2.6L3.5 15l1.9 3.4 2.4-.7a7 7 0 0 0 1.6.9L10 21h4l.6-2.4a7 7 0 0 0 1.6-.9l2.4.7 1.9-3.4-1.8-1.7a7 7 0 0 0 0-2.6L20.5 9l-1.9-3.4-2.4.7a7 7 0 0 0-1.6-.9L14 3z"/><circle cx="12" cy="12" r="3"/></svg>
-  <span>Appearance</span>
-</button>
+<div class="owner-chart-top">
   <div id="quick-orders" role="group" aria-label="Paper trade quotes">
     <button type="button" class="trade-sell" data-order="sell" aria-haspopup="dialog" disabled>Sell <strong id="header-sell-price">—</strong></button>
     <button type="button" class="trade-buy" data-order="buy" aria-haspopup="dialog" disabled>Buy <strong id="header-buy-price">—</strong></button>
     <strong id="header-trade-symbol" title="Paper trading symbol"></strong>
   </div>
+<button id="chart-appearance-open" type="button" aria-label="Chart appearance" aria-haspopup="dialog" aria-controls="chart-appearance" title="Chart appearance" hidden>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 3-.6 2.4a7 7 0 0 0-1.6.9L5.4 5.6 3.5 9l1.8 1.7a7 7 0 0 0 0 2.6L3.5 15l1.9 3.4 2.4-.7a7 7 0 0 0 1.6.9L10 21h4l.6-2.4a7 7 0 0 0 1.6-.9l2.4.7 1.9-3.4-1.8-1.7a7 7 0 0 0 0-2.6L20.5 9l-1.9-3.4-2.4.7a7 7 0 0 0-1.6-.9L14 3z"/><circle cx="12" cy="12" r="3"/></svg>
+  <span>Appearance</span>
+</button>
+</div>
+<div class="workspace">
+<main id="chart" aria-label="Market chart"></main>
 <aside id="trade-plan-card" aria-label="Trade plan" hidden>
   <header><strong id="trade-plan-position"></strong><button id="trade-plan-hide" type="button" aria-label="Hide trade plan">×</button></header>
   <dl>
