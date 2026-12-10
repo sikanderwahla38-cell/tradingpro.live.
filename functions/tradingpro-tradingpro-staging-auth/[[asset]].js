@@ -30,6 +30,14 @@ export async function onRequest({request}) {
     }
     const response = new Response(upstream.body, upstream);
     response.headers.delete('Set-Cookie');
+    if (method === 'GET' && response.ok && response.headers.get('Content-Type')?.includes('text/html')) {
+      response.headers.delete('ETag');
+      return new HTMLRewriter().on('head', {
+        element(head) {
+          head.append('<script defer src="/owner-feed-switch.js"></script>', {html:true});
+        }
+      }).transform(response);
+    }
     return response;
   } catch {
     return new Response('TradingPRO terminal is temporarily unavailable', {status:502});
