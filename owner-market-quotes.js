@@ -127,6 +127,7 @@ function setChartActions(useOwnToolbar) {
 }
 
 function showMarket() {
+  $('trade-dock').dataset.theme = prefs.theme;
   const feedOnly = usesLocalChart();
   setChartActions(feedOnly || !prefs.topToolbar);
   updateSuperchartLink();
