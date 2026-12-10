@@ -2,6 +2,11 @@
   const markets = document.body.hasAttribute('data-tradingview-chart');
   const terminalPath = '/tradingpro-tradingpro-staging-auth/';
   const label = 'Chart feed';
+  const feedCookie = '__Host-tradingpro_owner_feed';
+
+  function saveFeed(feed) {
+    document.cookie = feedCookie + '=' + feed + '; Max-Age=31536000; Path=/; Secure; SameSite=Lax';
+  }
   const css = document.createElement('style');
   css.textContent = `
     .owner-feed-choice {display:inline-flex;align-items:center;gap:5px;flex:none;font-size:11px;color:inherit}
@@ -30,6 +35,7 @@
     select.add(new Option('TradingView', 'tradingview'));
     select.value = markets ? 'tradingview' : 'exness';
     select.addEventListener('change', () => {
+      saveFeed(select.value);
       location.assign(select.value === 'tradingview' ? '/markets' : terminalPath + '?guest=1');
     });
     field.append(caption, select);
@@ -42,6 +48,9 @@
 
   if (markets) insert(document.querySelector('.owner-account'));
   else {
+    for (const button of document.querySelectorAll('#navGuestBtn, #authGuestBtn')) {
+      button.addEventListener('click', () => saveFeed('exness'));
+    }
     insert(document.querySelector('#authGate .tp-nav-right'));
     insert(document.querySelector('.sub-toolbar .tf-bar'), ' owner-feed-choice--desktop');
     insert(document.querySelector('.mobile-header'), ' owner-feed-choice--mobile');
