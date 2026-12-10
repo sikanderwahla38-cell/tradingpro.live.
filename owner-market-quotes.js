@@ -35,7 +35,26 @@ const advancedWidgetTag = 'tv-advanced-chart';
 const chartTypes = { '0':'bars', '1':'candles', '2':'line', '3':'area', '8':'heikin-ashi' };
 let advancedWidgetReady;
 
+const chartColorKey = 'tv-owner-chart-colors';
+const chartColorTokens = {
+  up: ['--tv-widget-positive-color'],
+  down: ['--tv-widget-negative-color'],
+  background: ['--tv-chart-bg-color', '--tv-chart-pane-bg-color'],
+};
+const isChartColor = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+
+function applyChartColors() {
+  const colors = load(chartColorKey, {});
+  for (const [field, tokens] of Object.entries(chartColorTokens)) {
+    for (const token of tokens) {
+      if (isChartColor(colors[field])) host.style.setProperty(token, colors[field]);
+      else host.style.removeProperty(token);
+    }
+  }
+}
+
 function mountTradingViewChart() {
+  applyChartColors();
   const widget = document.createElement(advancedWidgetTag);
   widget.style.cssText = 'display:block;width:100%;height:100%;color-scheme:' + prefs.theme;
   widget.setAttribute('symbol', tradingViewSymbol());
@@ -73,6 +92,7 @@ function mountTradingViewChart() {
 
 function showMarket() {
   const feedOnly = usesLocalChart();
+  $('chart-appearance-open').hidden = feedOnly;
   const quickOrders = $('quick-orders');
   quickOrders.classList.toggle('has-chart-toolbar', !feedOnly && prefs.topToolbar);
   quickOrders.classList.toggle('has-drawing-toolbar', !feedOnly && prefs.drawings);
@@ -92,6 +112,7 @@ function showMarket() {
 }
 
 function showLegacyTradingViewChart() {
+  $('chart-appearance-open').hidden = true;
   const card = $('trade-plan-card');
   const container = document.createElement('div');
   container.className = 'tradingview-widget-container';
@@ -128,6 +149,28 @@ function load(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
 }
 const prefs = { symbol:'OANDA:XAUUSD', theme:'light', interval:'15', drawings:true, timezone:'Etc/UTC', style:'1', topToolbar:true, dateRanges:true, volume:true, legend:true, ...load('tv-owner-settings', {}) };
+const chartAppearance = $('chart-appearance');
+$('chart-appearance-open').addEventListener('click', () => {
+  const defaults = {up:'#089981', down:'#f23645', background:prefs.theme === 'dark' ? '#131722' : '#ffffff'};
+  const saved = load(chartColorKey, {});
+  for (const field of Object.keys(chartColorTokens)) {
+    $('appearance-' + field).value = isChartColor(saved[field]) ? saved[field] : defaults[field];
+  }
+  chartAppearance.showModal();
+});
+chartAppearance.querySelector('form').addEventListener('submit', event => {
+  const action = event.submitter?.value;
+  if (action === 'apply') {
+    const colors = Object.fromEntries(Object.keys(chartColorTokens).map(field => [field, $('appearance-' + field).value]));
+    localStorage.setItem(chartColorKey, JSON.stringify(colors));
+  } else if (action === 'reset') {
+    localStorage.removeItem(chartColorKey);
+  } else {
+    return;
+  }
+  applyChartColors();
+});
+
 const marketNames = {
   'OANDA:XAUUSD': 'Gold Spot vs US Dollar', 'COINBASE:BTCUSD': 'Bitcoin vs US Dollar',
   'COINBASE:ETHUSD': 'Ethereum vs US Dollar', 'FX:EURUSD': 'Euro vs US Dollar',
