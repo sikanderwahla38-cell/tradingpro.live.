@@ -36,6 +36,27 @@
 #chart-appearance-open[hidden]{display:none}
 #chart-appearance-open svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6}
 #chart-appearance-open:hover{background:#283c54}
+#trade-dock{--paper-bg:#f7fafc;--paper-bar:#e8eff5;--paper-line:#cdd8e2;--paper-ink:#1e3348;--paper-muted:#50687d;--paper-up:#09755a;--paper-down:#ae2741;--paper-buy:#235e9b;background:var(--paper-bg);color:var(--paper-ink);border-color:var(--paper-line)}
+#trade-dock[data-theme="dark"]{--paper-bg:#101722;--paper-bar:#1a2431;--paper-line:#34445a;--paper-ink:#e3ebf3;--paper-muted:#a7bbcd;--paper-up:#64d4ad;--paper-down:#ff8791;--paper-buy:#78b9f4}
+#trade-dock #paper{padding:0 0 5px}
+#trade-dock .dock-bar,#trade-dock .dock-tools{background:var(--paper-bar);padding:4px 10px;border-bottom:1px solid var(--paper-line);gap:5px}
+#trade-dock button,#trade-dock .market-paper-menu summary,#trade-dock #trade-replay-settings{background:var(--paper-bg);color:var(--paper-ink);border:1px solid var(--paper-line);border-radius:4px;padding:3px 7px;font-size:11px;line-height:1.35;white-space:nowrap}
+#trade-dock [data-paper-tab]{background:transparent;border-color:transparent;border-radius:0}
+#trade-dock [data-paper-tab][aria-pressed=true]{color:var(--paper-up);border-bottom-color:var(--paper-up)}
+#trade-dock .market-paper-actions{display:flex;gap:5px;margin-inline-start:auto}
+#trade-dock #paper .trade-market,#trade-dock #paper .account-metrics{margin:3px 10px;padding:3px 0;font-size:11px;color:var(--paper-muted);background:none;border:0}
+.market-paper-view{overflow:auto;max-height:180px}
+.market-paper-view table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:11px}
+.market-paper-view :is(th,td){text-align:left;padding:5px 9px;border-bottom:1px solid var(--paper-line)}
+.market-paper-view th{position:sticky;top:0;background:var(--paper-bar);color:var(--paper-muted);font-weight:650}
+.market-paper-view td{font-variant-numeric:tabular-nums}
+.market-paper-view :is(.is-profit,.tp-value){color:var(--paper-up)}
+.market-paper-view :is(.is-loss,.side-sell,.sl-value),#trade-dock .market-paper-danger{color:var(--paper-down)}
+.market-paper-view .side-buy{color:var(--paper-buy)}
+.market-paper-row-actions button+button{margin-inline-start:4px}
+.market-paper-menu summary{cursor:pointer;list-style:none}
+.market-paper-menu>div{position:absolute;right:10px;z-index:6;display:grid;gap:4px;padding:5px;background:var(--paper-bar);border:1px solid var(--paper-line)}
+.market-paper-empty,#trade-dock .trade-note{margin:7px 10px;color:var(--paper-muted)}
 #chart-appearance .appearance-options{display:grid;gap:12px;padding:14px 16px}
 #chart-appearance fieldset{margin:0;border:1px solid #405370;border-radius:7px;padding:6px 12px}
 #chart-appearance legend{padding:0 6px;font-weight:650;color:#b8c9df}
@@ -46,7 +67,7 @@
 #chart-appearance .appearance-actions [value=reset]{margin-right:auto}
 #chart-appearance .appearance-actions [value=apply]{background:#255c9e;border-color:#5c98d4;color:#fff}
 @media(max-width:700px){#chart-appearance-open span{display:none}}
-</style><script type="module" src="./owner-market-quotes.js?v=chart-appearance-and-replay"></script><link rel="stylesheet" href="./owner-terminal.css?v=watchlist-replay"><script defer src="/owner-feed-switch.js?v=saved-feed"></script></head>
+</style><script type="module" src="./owner-market-quotes.js?v=paper-tables"></script><link rel="stylesheet" href="./owner-terminal.css?v=watchlist-replay"><script defer src="/owner-feed-switch.js?v=saved-feed"></script></head>
 <body data-tradingview-chart>
 
 <header class="owner-header">
@@ -233,20 +254,37 @@
   <section id="paper" aria-label="Paper trading">
     <div class="dock-tools">
       <div class="pt-tabs" role="group" aria-label="Paper trading views">
-        <button type="button" data-paper-tab="positions">Open Positions</button>
+        <button type="button" data-paper-tab="positions">Positions <span id="positions-count">(0)</span></button>
+        <button type="button" data-paper-tab="pending">Pending <span id="pending-count">(0)</span></button>
         <button type="button" data-paper-tab="history">Trade History <span id="fill-count">(0)</span></button>
       </div>
+      <div class="market-paper-actions">
+        <button id="paper-close-all" type="button" class="market-paper-danger">Close All</button>
+        <button id="paper-reset" type="button" title="Reset this symbol’s demo account">Reset $10k</button>
+        <details class="market-paper-menu">
+          <summary aria-label="Paper trading tools">⋯</summary>
+          <div>
       <button type="button" data-panel="watch" aria-expanded="false" aria-controls="panel">Paper watchlist</button>
       <a id="trade-replay-settings" href="https://www.tradingview.com/chart/" target="_blank" rel="noopener noreferrer" aria-label="Open TradingView Replay settings in a new tab">TradingView Replay settings <span aria-hidden="true">↗</span></a>
       <button type="button" id="demo-chart-toggle" aria-pressed="false">Trade plan</button>
+          </div>
+        </details>
+      </div>
     </div>
     <p class="trade-market"><strong id="paper-symbol"></strong> <span id="quote"></span></p>
     <dl class="account-metrics"><dt>Available funds</dt><dd id="cash"></dd><dt>Equity</dt><dd id="equity"></dd><dt>Realized P&amp;L</dt><dd id="pnl"></dd></dl>
-    <div id="paper-positions">
-      <ul id="open-positions" aria-label="Open positions"></ul><p id="empty-positions">No open demo positions</p>
-      <section aria-label="Pending orders"><h3>Pending orders</h3><ul id="pending-orders"></ul><p id="empty-pending">No pending demo orders</p></section>
+    <div id="paper-positions" class="market-paper-view">
+      <table aria-label="Positions"><thead><tr><th scope="col">Symbol</th><th scope="col">Side</th><th scope="col">Lots</th><th scope="col">Entry Price</th><th scope="col">Current Price</th><th scope="col">TP</th><th scope="col">SL</th><th scope="col">Live P&amp;L ($)</th><th scope="col">Action</th></tr></thead><tbody id="open-positions"></tbody></table>
+      <p id="empty-positions" class="market-paper-empty">No open demo positions</p>
     </div>
-    <section id="paper-history" aria-label="Trade history" hidden><ul id="fills"></ul><p id="empty-fills">No demo trades yet</p></section>
+    <div id="paper-pending" class="market-paper-view" hidden>
+      <table aria-label="Pending orders"><thead><tr><th scope="col">Symbol</th><th scope="col">Order</th><th scope="col">Lots</th><th scope="col">Entry</th><th scope="col">TP</th><th scope="col">SL</th><th scope="col">Action</th></tr></thead><tbody id="pending-orders"></tbody></table>
+      <p id="empty-pending" class="market-paper-empty">No pending demo orders</p>
+    </div>
+    <div id="paper-history" class="market-paper-view" hidden>
+      <table aria-label="Trade History"><thead><tr><th scope="col">Time</th><th scope="col">Symbol</th><th scope="col">Side</th><th scope="col">Lots</th><th scope="col">Entry</th><th scope="col">Exit</th><th scope="col">Reason</th><th scope="col">Realized P&amp;L ($)</th></tr></thead><tbody id="fills"></tbody></table>
+      <p id="empty-fills" class="market-paper-empty">No demo trades yet</p>
+    </div>
     <p class="trade-note">Demo orders and exits are monitored while this page is open. Prices and fills are simulated from the quote feed.</p>
   </section>
 </footer>

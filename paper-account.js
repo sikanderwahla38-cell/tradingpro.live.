@@ -84,7 +84,7 @@ export function closePosition(account, position, quote, reason, time = Date.now(
       lots: item.lots == null ? undefined : item.lots * (1 - quantity / item.quantity) }];
   });
   addHistory(account, {
-    side: position.side === 'buy' ? 'sell' : 'buy', quantity, price, time, reason, pnl,
+    side: position.side === 'buy' ? 'sell' : 'buy', quantity, entry: position.entry, price, time, reason, pnl,
   });
 }
 
