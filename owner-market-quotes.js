@@ -39,10 +39,11 @@ function mountTradingViewChart() {
   const widget = document.createElement(advancedWidgetTag);
   widget.style.cssText = 'display:block;width:100%;height:100%;color-scheme:' + prefs.theme;
   widget.setAttribute('symbol', tradingViewSymbol());
+  widget.setAttribute('theme', prefs.theme);
   widget.setAttribute('interval', prefs.interval === 'D' ? '1D' : prefs.interval);
   widget.setAttribute('timezone', prefs.timezone);
   widget.setAttribute('chart-type', chartTypes[prefs.style] ?? 'candles');
-  widget.setAttribute('watchlist', JSON.stringify(watchlist.filter(symbol => !/^(BIQUOTE|EXNESS):/.test(symbol))));
+  widget.setAttribute('watchlist', watchlist.filter(symbol => !/^(BIQUOTE|EXNESS):/.test(symbol)).join(','));
   widget.setAttribute('studies', JSON.stringify([
     ...(prefs.sma ? [{id:'STD;SMA',overlay:true,inputs:{length:20}}] : []),
     ...(prefs.ema ? [{id:'STD;EMA',overlay:true,inputs:{length:50}}] : []),
@@ -54,6 +55,14 @@ function mountTradingViewChart() {
   widget.toggleAttribute('hide-volume', !prefs.volume);
   widget.toggleAttribute('hide-legend', !prefs.legend);
   host.replaceChildren(widget);
+  const chartSymbolObserver = new MutationObserver(() => {
+    const symbol = widget.getAttribute('symbol');
+    if (!widget.isConnected || !symbol || symbol === tradingViewSymbol()) return;
+    prefs.symbol = symbol;
+    localStorage.setItem('tv-owner-settings', JSON.stringify(prefs));
+    selectPaperSymbol();
+  });
+  chartSymbolObserver.observe(widget, {attributes:true, attributeFilter:['symbol']});
 
   advancedWidgetReady ??= import(advancedWidgetModule).then(() => customElements.whenDefined(advancedWidgetTag));
   advancedWidgetReady.catch(() => {
