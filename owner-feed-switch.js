@@ -14,14 +14,14 @@
     .owner-mode-switch {display:inline-flex;align-items:center;gap:4px;flex:none;white-space:nowrap}
     .owner-mode-switch .owner-mode-button {
       display:inline-flex;align-items:center;min-height:28px;padding:2px 8px;border-radius:5px;
-      border:1px solid transparent;background:transparent;color:var(--text,#edf3fa);
+      border:1px solid #587088;background:var(--panel,#192431);color:var(--text,#edf3fa);
       font:650 12px/1.2 system-ui,sans-serif;cursor:pointer
     }
     .owner-mode-button .owner-pro-accent {color:#e9a744}
     .owner-mode-switch .owner-mode-button[aria-pressed="true"] {background:#26384c;color:#f3f7fb;border-color:#48627f}
     .owner-mode-switch .owner-mode-button:hover {border-color:#6d89a6}
     .owner-mode-switch .owner-mode-button:focus-visible {outline:2px solid #71b7fa;outline-offset:2px}
-    #authGate .owner-mode-switch .owner-mode-button {color:#edf3fa}
+    :root[data-theme="light"] .owner-mode-switch .owner-mode-button:not([aria-pressed="true"]) {border-color:#91a7bc;background:#f8fbfe;color:#24394d}\n    #authGate .owner-mode-switch .owner-mode-button {color:#edf3fa;background:#26384c}
     body[data-tradingview-chart] :is(label[for="gold-chart-source"],#gold-chart-source) {display:none}
     @media(max-width:700px) {.owner-mode-switch .owner-mode-button {padding-inline:6px;font-size:11px}}
   `;
