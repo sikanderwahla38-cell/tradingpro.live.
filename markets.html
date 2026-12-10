@@ -23,7 +23,21 @@
 #trade-replay-settings{display:inline-flex;align-items:center;gap:5px;min-height:29px;box-sizing:border-box;padding:4px 9px;border:1px solid #465b73;border-radius:4px;background:#202734;color:#edf3ff;text-decoration:none}
 #trade-replay-settings:hover{background:#283d57}
 #trade-replay-settings:focus-visible{outline:2px solid #6db7ff;outline-offset:2px}
-</style><script type="module" src="./owner-market-quotes.js?v=trade-replay-shortcut"></script><link rel="stylesheet" href="./owner-terminal.css?v=watchlist-replay"></head>
+#chart-appearance-open{position:absolute;z-index:3;top:6px;right:44px;min-height:31px;padding:4px 9px;display:flex;align-items:center;gap:5px;background:#172638;color:#f2f6fb;border-color:#465b73;font-size:12px;cursor:pointer}
+#chart-appearance-open[hidden]{display:none}
+#chart-appearance-open svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6}
+#chart-appearance-open:hover{background:#283c54}
+#chart-appearance .appearance-options{display:grid;gap:12px;padding:14px 16px}
+#chart-appearance fieldset{margin:0;border:1px solid #405370;border-radius:7px;padding:6px 12px}
+#chart-appearance legend{padding:0 6px;font-weight:650;color:#b8c9df}
+#chart-appearance label{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:40px}
+#chart-appearance input[type=color]{width:46px;height:29px;padding:2px;border:1px solid #637794;border-radius:5px;background:#25364a;cursor:pointer}
+#chart-appearance .appearance-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:10px 16px 14px;border-top:1px solid #405370}
+#chart-appearance .appearance-actions button{min-height:34px;padding-inline:11px;cursor:pointer}
+#chart-appearance .appearance-actions [value=reset]{margin-right:auto}
+#chart-appearance .appearance-actions [value=apply]{background:#255c9e;border-color:#5c98d4;color:#fff}
+@media(max-width:700px){#chart-appearance-open span{display:none}}
+</style><script type="module" src="./owner-market-quotes.js?v=chart-appearance-and-replay"></script><link rel="stylesheet" href="./owner-terminal.css?v=watchlist-replay"></head>
 <body>
 
 <header class="owner-header">
@@ -46,6 +60,10 @@
 </nav>
 <div class="workspace">
 <main id="chart" aria-label="Market chart"></main>
+<button id="chart-appearance-open" type="button" aria-label="Chart appearance" aria-haspopup="dialog" aria-controls="chart-appearance" title="Chart appearance" hidden>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 3-.6 2.4a7 7 0 0 0-1.6.9L5.4 5.6 3.5 9l1.8 1.7a7 7 0 0 0 0 2.6L3.5 15l1.9 3.4 2.4-.7a7 7 0 0 0 1.6.9L10 21h4l.6-2.4a7 7 0 0 0 1.6-.9l2.4.7 1.9-3.4-1.8-1.7a7 7 0 0 0 0-2.6L20.5 9l-1.9-3.4-2.4.7a7 7 0 0 0-1.6-.9L14 3z"/><circle cx="12" cy="12" r="3"/></svg>
+  <span>Appearance</span>
+</button>
   <div id="quick-orders" role="group" aria-label="Paper trade quotes">
     <button type="button" class="trade-sell" data-order="sell" aria-haspopup="dialog" disabled>Sell <strong id="header-sell-price">—</strong></button>
     <button type="button" class="trade-buy" data-order="buy" aria-haspopup="dialog" disabled>Buy <strong id="header-buy-price">—</strong></button>
@@ -120,6 +138,30 @@
     <button type="button" data-close="exit-editor">Cancel</button>
   </div>
 </form>
+</dialog>
+<dialog id="chart-appearance" class="chart-tool-dialog" aria-labelledby="chart-appearance-title">
+  <form method="dialog">
+    <header class="trade-dialog-head">
+      <h2 id="chart-appearance-title">Chart appearance</h2>
+      <button type="submit" value="cancel" aria-label="Close chart appearance">×</button>
+    </header>
+    <div class="appearance-options">
+      <fieldset>
+        <legend>Candles</legend>
+        <label>Up candle <input id="appearance-up" type="color"></label>
+        <label>Down candle <input id="appearance-down" type="color"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Canvas</legend>
+        <label>Background <input id="appearance-background" type="color"></label>
+      </fieldset>
+    </div>
+    <footer class="appearance-actions">
+      <button type="submit" value="reset">Reset colors</button>
+      <button type="submit" value="cancel">Cancel</button>
+      <button type="submit" value="apply">Apply</button>
+    </footer>
+  </form>
 </dialog>
 <dialog id="settings" aria-labelledby="settings-title">
 <form id="chart-settings" method="dialog">
