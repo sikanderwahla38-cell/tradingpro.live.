@@ -1,6 +1,6 @@
 import { openExnessFeed, exnessCandleHistory, exnessInstruments } from './exness-market-feed.js';
 import { feedRequest, feedCode } from './tradingpro-feed.js?v=e336f7e';
-import { closePosition, executionPrice, exitPrice, openPosition, profit, requiredMargin, restoreAccount, settleQuote, validateExits } from './paper-account.js?v=paper-history-entry';
+import { closePosition, executionPrice, exitPrice, openPosition, profit, requiredMargin, restoreAccount, settleQuote, validateExits } from './paper-account.js?v=paper-history-entry-and-exit';
 const host = document.querySelector('#chart');
 let demoChart = null;
 let showTradePlan = true;
@@ -635,6 +635,17 @@ function paperRow(body, summary, cells, actions = []) {
   return row;
 }
 
+function closedTradeEntry(fill) {
+  if (Number.isFinite(fill.entry) && fill.entry > 0) return fill.entry;
+  if (!Number.isFinite(fill.price) || !Number.isFinite(fill.quantity) || fill.quantity <= 0 ||
+      !Number.isFinite(fill.pnl) || !['buy', 'sell'].includes(fill.side)) return null;
+
+  // Older fills store the closing side, exit price and realized P&L.
+  const positionDirection = fill.side === 'sell' ? 1 : -1;
+  const entry = fill.price - positionDirection * fill.pnl / fill.quantity;
+  return Number.isFinite(entry) && entry > 0 ? entry : null;
+}
+
 function paperPnlClass(value) {
   return value > 0 ? 'is-profit' : value < 0 ? 'is-loss' : '';
 }
@@ -722,7 +733,7 @@ function repaintLists(account, current) {
       + ' units @ ' + priceText(fill.price) + (fill.reason ? ' · ' + fill.reason : '')
       + (closed ? ' · ' + pnl : '');
     return paperRow('fills', details, [[time], [paperSymbol], [side.toUpperCase(), 'side-' + side],
-      [priceText(fill.quantity / contractSize(paperSymbol))], [priceText(closed ? fill.entry : fill.price)],
+      [priceText(fill.quantity / contractSize(paperSymbol))], [priceText(closed ? closedTradeEntry(fill) : fill.price)],
       [closed ? priceText(fill.price) : '—'], [fill.reason || '—'], [pnl, paperPnlClass(fill.pnl)]]);
   }));
 }
