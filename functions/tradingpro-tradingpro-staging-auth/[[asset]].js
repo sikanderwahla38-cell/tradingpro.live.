@@ -34,7 +34,7 @@ export async function onRequest({request}) {
       response.headers.delete('ETag');
       return new HTMLRewriter().on('head', {
         element(head) {
-          head.append('<script defer src="/owner-feed-switch.js?v=chart-mode-buttons"></script>', {html:true});
+          head.append('<script defer src="/owner-feed-switch.js?v=boxed-chart-modes"></script>', {html:true});
         }
       }).transform(response);
     }
