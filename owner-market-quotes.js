@@ -71,8 +71,14 @@ function mountTradingViewChart() {
   });
 }
 
+function setChartActions(useOwnToolbar) {
+  $('owner-chart-shell').classList.toggle('has-own-actions', useOwnToolbar);
+  $('open-indicators').hidden = !useOwnToolbar;
+}
+
 function showMarket() {
   const feedOnly = usesLocalChart();
+  setChartActions(feedOnly || !prefs.topToolbar);
   const quickOrders = $('quick-orders');
   quickOrders.classList.toggle('has-chart-toolbar', !feedOnly && prefs.topToolbar);
   quickOrders.classList.toggle('has-drawing-toolbar', !feedOnly && prefs.drawings);
@@ -92,6 +98,7 @@ function showMarket() {
 }
 
 function showLegacyTradingViewChart() {
+  setChartActions(true);
   const card = $('trade-plan-card');
   const container = document.createElement('div');
   container.className = 'tradingview-widget-container';
@@ -378,7 +385,9 @@ $('indicators').querySelector('form').addEventListener('submit', event => {
 $('open-replay').addEventListener('click', () => {
   const dialog = $('replay');
   const symbol = marketCode(prefs.symbol);
-  const interval = usesLocalChart() ? $('order-chart-timeframe').value : (intervals[prefs.interval] || '15m');
+  const widgetInterval = host.querySelector(advancedWidgetTag)?.getAttribute('interval');
+  const chartInterval = widgetInterval?.replace(/^1([DWM])$/, '$1') || prefs.interval;
+  const interval = usesLocalChart() ? $('order-chart-timeframe').value : (intervals[chartInterval] || '15m');
   const exness = usesExnessChart();
   dialog.showModal();
   mountReplay(dialog, prefs, symbol, interval, signal => exness
